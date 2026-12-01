@@ -17,7 +17,7 @@ apply from: 'gradle/repositories.gradle'
 //
 // DO NOT FORGET TO DOCUMENT CHANGES IN CHANGELOG.md (create if needed)
 //
-def otto_config_version = "0.1.11"  // <--- SET AND UPDATE VERSION HERE
+def otto_config_version = "0.1.16-SNAPSHOT"  // <--- SET AND UPDATE VERSION HERE
 
 group = 'de.otto.config'
 version = otto_config_version
@@ -45,6 +45,10 @@ dependencies {
     compileOnly "io.helidon.config:helidon-config:${helidonVersion}"
     compileOnly "io.helidon.microprofile.bundles:helidon-microprofile:${helidonVersion}"
 
+    // Micrometer adapter dependency as compileOnly; users opt in by registering it themselves
+    compileOnly "io.micrometer:micrometer-core:${micrometerVersion}"
+    testImplementation "io.micrometer:micrometer-core:${micrometerVersion}"
+
     // Add Spring Boot testing starter
     testImplementation "org.springframework.boot:spring-boot-starter-test:${springBootVersion}"
 
@@ -68,6 +72,7 @@ dependencies {
     testImplementation "org.hamcrest:hamcrest:${hamcrestVersion}"
 
     testImplementation "io.helidon.config:helidon-config:${helidonVersion}"
+    testImplementation "io.helidon.scheduling:helidon-scheduling:${helidonVersion}"
     testImplementation "io.helidon.microprofile.testing:helidon-microprofile-testing-junit5:${helidonVersion}"
 	testImplementation "io.helidon.microprofile.testing:helidon-microprofile-testing-mocking:${helidonVersion}"
 }
