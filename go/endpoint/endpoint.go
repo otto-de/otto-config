@@ -154,8 +154,14 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// ServeHTTP makes Handler itself usable as an http.Handler.
+// ServeHTTP makes Handler itself usable as an http.Handler. Only GET (and
+// HEAD) requests are served.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
 	h.route(w, r)
 }
 

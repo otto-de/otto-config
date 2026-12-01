@@ -158,7 +158,7 @@ func mergeEntriesAsListValues(entries []entry, keyFormatter func(string) string)
 func init() {
 	ottoconfig.RegisterSourceFactory("aws.secrets", func(ctx *ottoconfig.Context) (ottoconfig.Source, error) {
 		if file.ShouldFallback(ctx, os.DirFS("."), file.DefaultFileName) {
-			return file.NewProperties(os.DirFS("."), file.DefaultFileName, ""), nil
+			return file.NewProperties(os.DirFS("."), file.DefaultFileName, "properties"), nil
 		}
 
 		secretARN, ok := ottoconfig.GetValueAsString(ctx.Configuration(), "otto.config.aws.secrets.arn")
@@ -177,7 +177,7 @@ func init() {
 		pullRefreshEnabled := !ottoconfig.GetValueAsBool(ctx.Configuration(), "otto.config.aws.change.notifications.enabled", false)
 
 		var sources []ottoconfig.Source
-		for _, arn := range strings.Split(secretARN, ",") {
+		for _, arn := range ottoconfig.SplitList(secretARN) {
 			sources = append(sources, New(client, arn, pullRefreshEnabled))
 		}
 		return ottoconfig.NewCombinedPropertiesSource(sources), nil

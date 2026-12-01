@@ -8,7 +8,12 @@
 // one-directional (root -> domain).
 package domain
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strconv"
+)
 
 // PropertiesKind identifies Properties as a RawConfig.Kind().
 const PropertiesKind = "properties"
@@ -62,14 +67,34 @@ func (p *Properties) Kind() string {
 	return PropertiesKind
 }
 
-// UnmarshalJSON deserializes a flat JSON object of string values, e.g.
-// {"myKey": "myValue"}.
+// UnmarshalJSON deserializes a flat JSON object of scalar values, e.g.
+// {"myKey": "myValue", "port": 8080}. Numbers and booleans are coerced to
+// their JSON text form (as Jackson does for Java's Map<String, String>);
+// null entries are skipped, and nested objects/arrays are rejected.
 func (p *Properties) UnmarshalJSON(data []byte) error {
-	var raw map[string]string
-	if err := json.Unmarshal(data, &raw); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+
+	var raw map[string]any
+	if err := decoder.Decode(&raw); err != nil {
 		return err
 	}
-	p.properties = raw
+
+	properties := make(map[string]string, len(raw))
+	for key, value := range raw {
+		switch v := value.(type) {
+		case nil:
+		case string:
+			properties[key] = v
+		case json.Number:
+			properties[key] = v.String()
+		case bool:
+			properties[key] = strconv.FormatBool(v)
+		default:
+			return fmt.Errorf("property %q: expected a scalar value, got %T", key, value)
+		}
+	}
+	p.properties = properties
 	return nil
 }
 

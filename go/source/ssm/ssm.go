@@ -130,7 +130,7 @@ func stringOf(s *string) string {
 func init() {
 	ottoconfig.RegisterSourceFactory("aws.ssm", func(ctx *ottoconfig.Context) (ottoconfig.Source, error) {
 		if file.ShouldFallback(ctx, os.DirFS("."), file.DefaultFileName) {
-			return file.NewProperties(os.DirFS("."), file.DefaultFileName, ""), nil
+			return file.NewProperties(os.DirFS("."), file.DefaultFileName, "properties"), nil
 		}
 
 		ssmPath, ok := ottoconfig.GetValueAsString(ctx.Configuration(), ctx.AppName()+".otto.config.aws.ssm.path.prefix")
@@ -149,7 +149,7 @@ func init() {
 		pullRefreshEnabled := !ottoconfig.GetValueAsBool(ctx.Configuration(), "otto.config.aws.change.notifications.enabled", false)
 
 		var sources []ottoconfig.Source
-		for _, path := range strings.Split(ssmPath, ",") {
+		for _, path := range ottoconfig.SplitList(ssmPath) {
 			sources = append(sources, New(ctx.AppName(), client, path, pullRefreshEnabled, ctx.ExcludeSecrets()))
 		}
 		return ottoconfig.NewCombinedPropertiesSource(sources), nil

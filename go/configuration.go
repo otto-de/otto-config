@@ -75,9 +75,15 @@ func GetValueAsBool[T any](c Configuration[T], key string, def bool) bool {
 // segments, and returns the resulting slice (empty slice if key is missing).
 func GetValues[T any](c Configuration[T], key string) []string {
 	s, ok := GetValueAsString[T](c, key)
-	if !ok || s == "" {
+	if !ok {
 		return []string{}
 	}
+	return SplitList(s)
+}
+
+// SplitList splits s on commas, trims whitespace around each segment, and
+// drops empty segments. It always returns a non-nil slice.
+func SplitList(s string) []string {
 	parts := strings.Split(s, ",")
 	result := make([]string, 0, len(parts))
 	for _, p := range parts {
@@ -119,4 +125,24 @@ func (o *ConfigurationOverride[T]) GetValueOr(key string, def T) T {
 func (o *ConfigurationOverride[T]) ContainsKey(key string) bool {
 	_, ok := o.GetValue(key)
 	return ok
+}
+
+// Properties returns the underlying properties with the overrides applied on
+// top. The result is a copy.
+func (o *ConfigurationOverride[T]) Properties() map[string]T {
+	base := o.Configuration.Properties()
+	merged := make(map[string]T, len(base)+len(o.Overrides))
+	for k, v := range base {
+		merged[k] = v
+	}
+	for k, v := range o.Overrides {
+		merged[k] = v
+	}
+	return merged
+}
+
+// IsEmpty reports whether there are neither overrides nor underlying
+// properties.
+func (o *ConfigurationOverride[T]) IsEmpty() bool {
+	return len(o.Overrides) == 0 && o.Configuration.IsEmpty()
 }

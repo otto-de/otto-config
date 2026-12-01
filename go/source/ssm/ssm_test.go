@@ -1,6 +1,14 @@
 package ssm
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	ottoconfig "github.com/otto-de/otto-config/go"
+	"github.com/otto-de/otto-config/go/event"
+	"github.com/otto-de/otto-config/go/source/file"
+)
 
 func TestAddServiceLevelProperty_MatchingApplication(t *testing.T) {
 	s := New("my-app", nil, "/search/develop", true, false)
@@ -47,5 +55,42 @@ func TestAddServiceLevelProperty_NoConfigSegment(t *testing.T) {
 
 	if len(properties) != 0 {
 		t.Fatalf("expected no alias added without a /config/ segment, got %v", properties)
+	}
+}
+
+func TestSource_OnChanged_MatchesPathPrefix(t *testing.T) {
+	s := New("my-app", nil, "/search/develop", true, false)
+
+	if !s.OnChanged(event.SsmParameterChangeEvent{ParameterName: "/search/develop/my-app/key"}) {
+		t.Error("expected a parameter under the path prefix to match")
+	}
+	if s.OnChanged(event.SsmParameterChangeEvent{ParameterName: "/other/develop/key"}) {
+		t.Error("expected a parameter outside the path prefix to not match")
+	}
+	if s.OnChanged(event.SecretsManagerChangeEvent{SecretID: "/search/develop"}) {
+		t.Error("expected a non-SSM event to never match")
+	}
+}
+
+func TestFactory_FallsBackToLocalFileForLocalProfile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, file.DefaultFileName),
+		[]byte(`{"properties":{"myKey":"hello"},"toggles":{"f":{"enabled":true}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+
+	ctx, err := ottoconfig.NewContext("my-app",
+		ottoconfig.WithProfile("local"),
+		ottoconfig.WithConfiguration(ottoconfig.NewCacheWithProperties(map[string]string{
+			"otto.config.sources.enabled": "aws.ssm",
+		})))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	provider := ottoconfig.NewConfigurationProvider(ctx)
+	if got, _ := provider.GetValue("myKey"); got != "hello" {
+		t.Fatalf("expected the local properties.json to be served, got %q (all: %v)", got, provider.Properties())
 	}
 }

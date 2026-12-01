@@ -39,23 +39,32 @@ type Scheduler struct {
 	refreshInterval time.Duration
 	pollInterval    time.Duration
 
-	stop chan struct{}
-	wg   sync.WaitGroup
+	stop     chan struct{}
+	stopOnce sync.Once
+	wg       sync.WaitGroup
 }
 
 // Option configures a Scheduler created via New.
 type Option func(*Scheduler)
 
 // WithRefreshInterval overrides the full-refresh interval (default
-// DefaultRefreshInterval).
+// DefaultRefreshInterval). Non-positive durations are ignored.
 func WithRefreshInterval(d time.Duration) Option {
-	return func(s *Scheduler) { s.refreshInterval = d }
+	return func(s *Scheduler) {
+		if d > 0 {
+			s.refreshInterval = d
+		}
+	}
 }
 
 // WithPollInterval overrides the poll-and-refresh interval (default
-// DefaultPollInterval).
+// DefaultPollInterval). Non-positive durations are ignored.
 func WithPollInterval(d time.Duration) Option {
-	return func(s *Scheduler) { s.pollInterval = d }
+	return func(s *Scheduler) {
+		if d > 0 {
+			s.pollInterval = d
+		}
+	}
 }
 
 // New creates a Scheduler for ctx. Call Start to begin the background
@@ -96,8 +105,13 @@ func (s *Scheduler) loop(interval time.Duration, tick func()) {
 }
 
 // Stop signals both background loops to exit and waits for them to finish.
+// It is safe to call more than once, and on the nil Scheduler that
+// StartDefault returns when scheduling is disabled.
 func (s *Scheduler) Stop() {
-	close(s.stop)
+	if s == nil {
+		return
+	}
+	s.stopOnce.Do(func() { close(s.stop) })
 	s.wg.Wait()
 }
 

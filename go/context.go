@@ -1,6 +1,9 @@
 package ottoconfig
 
-import "sync"
+import (
+	"strings"
+	"sync"
+)
 
 // ChangeListener polls an external notification channel (e.g. SQS) and
 // triggers refreshes on matching sources. It mirrors Java's
@@ -137,11 +140,16 @@ func NewContext(appName string, opts ...ContextOption) (*Context, error) {
 		ctx.propertyRegistry = NewPropertyRegistry()
 	}
 
+	// Registered up front so source factories can already reach the registry
+	// through ctx while discovery is still running.
+	ctx.sourceRegistry = NewSourceRegistry()
 	sources, err := DiscoverSources(ctx)
 	if err != nil {
 		return nil, err
 	}
-	ctx.sourceRegistry = NewSourceRegistry(sources...)
+	for _, source := range sources {
+		ctx.sourceRegistry.Register(source)
+	}
 
 	listeners, err := discoverChangeListeners(ctx)
 	if err != nil {
@@ -202,10 +210,11 @@ func (c *Context) ProviderRegistry() *ProviderRegistry { return c.providerRegist
 func (c *Context) PropertyRegistry() *PropertyRegistry { return c.propertyRegistry }
 
 // IsLocalProfile reports whether profile is one of "local", "test", or
-// "integration-test" (or empty), the profiles for which sources fall back
-// to reading a local file instead of calling their external backend.
+// "integration-test" (case-insensitive, or empty), the profiles for which
+// sources fall back to reading a local file instead of calling their
+// external backend.
 func (c *Context) IsLocalProfile() bool {
-	switch c.profile {
+	switch strings.ToLower(c.profile) {
 	case "", "local", "test", "integration-test":
 		return true
 	default:

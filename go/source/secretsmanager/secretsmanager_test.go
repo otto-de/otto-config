@@ -1,9 +1,13 @@
 package secretsmanager
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
+	ottoconfig "github.com/otto-de/otto-config/go"
 	"github.com/otto-de/otto-config/go/event"
+	"github.com/otto-de/otto-config/go/source/file"
 )
 
 func TestMergeEntriesAsListValues_GroupsAndJoins(t *testing.T) {
@@ -59,5 +63,41 @@ func TestSource_OnChanged_IgnoresOtherEventTypes(t *testing.T) {
 
 	if s.OnChanged(event.SsmParameterChangeEvent{ParameterName: "/otto-config/x"}) {
 		t.Fatal("expected a non-SecretsManagerChangeEvent to never match")
+	}
+}
+
+func TestFactory_FallsBackToLocalFileForLocalProfile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, file.DefaultFileName),
+		[]byte(`{"properties":{"db.password":"local-secret"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+
+	ctx, err := ottoconfig.NewContext("my-app",
+		ottoconfig.WithProfile("test"),
+		ottoconfig.WithConfiguration(ottoconfig.NewCacheWithProperties(map[string]string{
+			"otto.config.sources.enabled": "aws.secrets",
+		})))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	provider := ottoconfig.NewConfigurationProvider(ctx)
+	if got, _ := provider.GetValue("db.password"); got != "local-secret" {
+		t.Fatalf("expected the local properties.json to be served, got %q", got)
+	}
+}
+
+func TestFactory_RequiresSecretARNOutsideLocalProfiles(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	_, err := ottoconfig.NewContext("my-app",
+		ottoconfig.WithProfile("production"),
+		ottoconfig.WithConfiguration(ottoconfig.NewCacheWithProperties(map[string]string{
+			"otto.config.sources.enabled": "aws.secrets",
+		})))
+	if err == nil {
+		t.Fatal("expected an error for the missing otto.config.aws.secrets.arn key")
 	}
 }

@@ -40,9 +40,8 @@ func RegisterRoutes(router gin.IRoutes, ctx *ottoconfig.Context) (*endpoint.Hand
 	return h, nil
 }
 
-// wrap adapts endpoint.Handler (a net/http.Handler expecting Go 1.22+
-// {app}/{key} ServeMux path patterns) to gin's :app/:key param style by
-// rewriting the request path before delegating to h.ServeHTTP.
+// wrap adapts endpoint.Handler to a gin.HandlerFunc. Handler routes on the
+// request path itself, so gin's :app/:key route parameters aren't needed.
 func wrap(h *endpoint.Handler) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		h.ServeHTTP(c.Writer, c.Request)

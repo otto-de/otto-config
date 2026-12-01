@@ -46,3 +46,60 @@ func TestGetValueAsBool(t *testing.T) {
 		}
 	}
 }
+
+func TestGetValues(t *testing.T) {
+	c := NewCacheWithProperties(map[string]string{
+		"list":  " a, b ,,c ,",
+		"empty": "",
+	})
+
+	got := GetValues[string](c, "list")
+	if len(got) != 3 || got[0] != "a" || got[1] != "b" || got[2] != "c" {
+		t.Fatalf("expected [a b c], got %v", got)
+	}
+	if got := GetValues[string](c, "empty"); got == nil || len(got) != 0 {
+		t.Fatalf("expected empty non-nil slice for empty value, got %#v", got)
+	}
+	if got := GetValues[string](c, "missing"); got == nil || len(got) != 0 {
+		t.Fatalf("expected empty non-nil slice for missing key, got %#v", got)
+	}
+}
+
+func TestWithOverrides_GetValueAndContainsKey(t *testing.T) {
+	base := NewCacheWithProperties(map[string]string{"a": "base-a", "b": "base-b"})
+	c := WithOverrides[string](base, map[string]string{"a": "override-a", "c": "override-c"})
+
+	if got, _ := c.GetValue("a"); got != "override-a" {
+		t.Errorf("expected override to win, got %q", got)
+	}
+	if got, _ := c.GetValue("b"); got != "base-b" {
+		t.Errorf("expected fallback to base, got %q", got)
+	}
+	if !c.ContainsKey("c") || c.ContainsKey("missing") {
+		t.Error("ContainsKey must see overrides and still reject unknown keys")
+	}
+	if got := c.GetValueOr("missing", "def"); got != "def" {
+		t.Errorf("expected default, got %q", got)
+	}
+}
+
+func TestWithOverrides_PropertiesAndIsEmptyIncludeOverrides(t *testing.T) {
+	base := NewCacheWithProperties(map[string]string{"a": "base-a", "b": "base-b"})
+	c := WithOverrides[string](base, map[string]string{"a": "override-a", "c": "override-c"})
+
+	props := c.Properties()
+	if len(props) != 3 || props["a"] != "override-a" || props["b"] != "base-b" || props["c"] != "override-c" {
+		t.Fatalf("expected base merged with overrides, got %v", props)
+	}
+	props["a"] = "mutated"
+	if got, _ := c.GetValue("a"); got != "override-a" {
+		t.Fatal("Properties() must return a copy")
+	}
+
+	if WithOverrides[string](NewCache[string](), map[string]string{"x": "y"}).IsEmpty() {
+		t.Error("expected a configuration with only overrides to not be empty")
+	}
+	if !WithOverrides[string](NewCache[string](), nil).IsEmpty() {
+		t.Error("expected no base properties and no overrides to be empty")
+	}
+}

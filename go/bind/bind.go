@@ -53,9 +53,9 @@ func sharedProvider(ctx *ottoconfig.Context) *ottoconfig.Provider[string] {
 //
 // A field with no matching configuration value keeps its existing value,
 // unless the tag specifies "default=...". Values that fail to convert to
-// the field's type are treated as not found (per this library's convention
-// of degrading to zero/default values rather than erroring; see
-// GetValueByType).
+// the field's type (including numeric overflow) are treated as not found
+// (per this library's convention of degrading to zero/default values rather
+// than erroring; see GetValueByType), so the tag's default applies.
 func Bind(cfg ottoconfig.Configuration[string], target any) error {
 	v := reflect.ValueOf(target)
 	if v.Kind() != reflect.Pointer || v.IsNil() {
@@ -86,30 +86,34 @@ func bindStruct(cfg ottoconfig.Configuration[string], v reflect.Value) error {
 		}
 
 		tag, hasTag := field.Tag.Lookup(tagName)
-		if !hasTag {
-			if fv.Kind() == reflect.Struct {
-				if err := bindStruct(cfg, fv); err != nil {
-					return err
-				}
+		if tag == "-" {
+			continue
+		}
+		if fv.Kind() == reflect.Struct {
+			if err := bindStruct(cfg, fv); err != nil {
+				return err
 			}
 			continue
 		}
-		if tag == "-" {
+		if !hasTag {
 			continue
 		}
 
 		key, def, hasDefault := parseTag(tag)
 
 		raw, found := cfg.GetValue(key)
-		if !found {
-			if !hasDefault {
-				continue
+		converted := false
+		if found {
+			ok, err := setField(fv, raw)
+			if err != nil {
+				return fmt.Errorf("bind: field %s (key %q): %w", field.Name, key, err)
 			}
-			raw = def
+			converted = ok
 		}
-
-		if err := setField(fv, raw); err != nil {
-			return fmt.Errorf("bind: field %s (key %q): %w", field.Name, key, err)
+		if !converted && hasDefault {
+			if _, err := setField(fv, def); err != nil {
+				return fmt.Errorf("bind: field %s (key %q): %w", field.Name, key, err)
+			}
 		}
 	}
 	return nil
@@ -126,49 +130,52 @@ func parseTag(tag string) (key, def string, hasDefault bool) {
 	return key, "", false
 }
 
-func setField(fv reflect.Value, raw string) error {
+// setField converts raw to fv's type and stores it. ok is false (with a nil
+// error) when raw can't be converted -- including when it overflows the
+// field's type -- leaving fv untouched; err reports an unsupported field
+// type.
+func setField(fv reflect.Value, raw string) (ok bool, err error) {
 	switch fv.Kind() {
 	case reflect.String:
 		fv.SetString(raw)
 	case reflect.Bool:
-		b, err := strconv.ParseBool(raw)
-		if err != nil {
-			return nil // degrade to no-op, consistent with GetValueAsBool's default-on-failure convention
+		b, parseErr := strconv.ParseBool(raw)
+		if parseErr != nil {
+			return false, nil
 		}
 		fv.SetBool(b)
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		n, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil {
-			return nil
+		n, parseErr := strconv.ParseInt(raw, 10, fv.Type().Bits())
+		if parseErr != nil {
+			return false, nil
 		}
 		fv.SetInt(n)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		n, err := strconv.ParseUint(raw, 10, 64)
-		if err != nil {
-			return nil
+		n, parseErr := strconv.ParseUint(raw, 10, fv.Type().Bits())
+		if parseErr != nil {
+			return false, nil
 		}
 		fv.SetUint(n)
 	case reflect.Float32, reflect.Float64:
-		f, err := strconv.ParseFloat(raw, 64)
-		if err != nil {
-			return nil
+		f, parseErr := strconv.ParseFloat(raw, fv.Type().Bits())
+		if parseErr != nil {
+			return false, nil
 		}
 		fv.SetFloat(f)
 	case reflect.Slice:
 		if fv.Type().Elem().Kind() != reflect.String {
-			return fmt.Errorf("unsupported slice element type %s", fv.Type().Elem())
+			return false, fmt.Errorf("unsupported slice element type %s", fv.Type().Elem())
 		}
-		var values []string
-		for _, s := range strings.Split(raw, ",") {
-			if s = strings.TrimSpace(s); s != "" {
-				values = append(values, s)
-			}
+		values := ottoconfig.SplitList(raw)
+		slice := reflect.MakeSlice(fv.Type(), len(values), len(values))
+		for i, value := range values {
+			slice.Index(i).SetString(value)
 		}
-		fv.Set(reflect.ValueOf(values))
+		fv.Set(slice)
 	default:
-		return fmt.Errorf("unsupported field type %s", fv.Kind())
+		return false, fmt.Errorf("unsupported field type %s", fv.Kind())
 	}
-	return nil
+	return true, nil
 }
 
 // Binder re-applies Bind to its target on every Refresh/RefreshInPlace,
@@ -201,14 +208,28 @@ func (b *Binder) Refresh() {
 //
 // name must be unique per bound target within ctx's PropertyRegistry (e.g.
 // a dotted path or the target type's name); registering the same name
-// twice returns the existing Binder without re-binding target again.
+// twice returns the existing Binder without binding the new target, and
+// fails if name is held by something that isn't a Binder.
 func Register(ctx *ottoconfig.Context, name string, target any) (*Binder, error) {
+	registry := ctx.PropertyRegistry()
+	if existing, ok := registry.Get(name); ok {
+		return asBinder(name, existing)
+	}
+
 	provider := sharedProvider(ctx)
 	if err := Bind(provider, target); err != nil {
 		return nil, err
 	}
-	v := ctx.PropertyRegistry().RegisterIfAbsent(name, func() any {
+	v := registry.RegisterIfAbsent(name, func() any {
 		return &Binder{cfg: provider, target: target}
 	})
-	return v.(*Binder), nil
+	return asBinder(name, v)
+}
+
+func asBinder(name string, v any) (*Binder, error) {
+	binder, ok := v.(*Binder)
+	if !ok {
+		return nil, fmt.Errorf("bind: property registry entry %q is a %T, not a *bind.Binder", name, v)
+	}
+	return binder, nil
 }

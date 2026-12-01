@@ -7,11 +7,14 @@ package vault
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	vaultapi "github.com/hashicorp/vault/api"
 	vaultapprole "github.com/hashicorp/vault/api/auth/approle"
@@ -31,6 +34,7 @@ type Source struct {
 	client           *vaultapi.Client
 	secretPath       string
 	previousVersions int
+	reauthenticate   func(context.Context) error
 }
 
 var _ ottoconfig.Source = (*Source)(nil)
@@ -44,14 +48,41 @@ func New(client *vaultapi.Client, secretPath string, previousVersions int) *Sour
 	return s
 }
 
+// WithReauthentication sets a function used to obtain a fresh Vault token
+// when a read is rejected with 403 (e.g. because the token expired). The
+// read is then retried once. The function must install the new token on the
+// client passed to New.
+func (s *Source) WithReauthentication(reauthenticate func(context.Context) error) *Source {
+	s.reauthenticate = reauthenticate
+	return s
+}
+
 // Kind returns domain.PropertiesKind.
 func (s *Source) Kind() string { return domain.PropertiesKind }
 
 // HasSecrets always returns true for Vault-sourced properties.
 func (s *Source) HasSecrets() bool { return true }
 
+// read performs read, re-authenticating and retrying once if Vault rejects
+// the current token.
+func (s *Source) read(read func() (*vaultapi.Secret, error)) (*vaultapi.Secret, error) {
+	secret, err := read()
+	if err == nil || s.reauthenticate == nil || !isForbidden(err) {
+		return secret, err
+	}
+	if loginErr := s.reauthenticate(context.Background()); loginErr != nil {
+		return nil, fmt.Errorf("%w (re-authentication failed: %v)", err, loginErr)
+	}
+	return read()
+}
+
+func isForbidden(err error) bool {
+	var responseErr *vaultapi.ResponseError
+	return errors.As(err, &responseErr) && responseErr.StatusCode == http.StatusForbidden
+}
+
 func (s *Source) load() (ottoconfig.RawConfig, error) {
-	secret, err := s.client.Logical().Read(s.secretPath)
+	secret, err := s.read(func() (*vaultapi.Secret, error) { return s.client.Logical().Read(s.secretPath) })
 	if err != nil {
 		return domain.EmptyProperties(), fmt.Errorf("unable to get secrets from vault: %w", err)
 	}
@@ -83,8 +114,10 @@ func (s *Source) appendVersions(secrets map[string]string) (map[string]string, e
 	}
 
 	for _, version := range versions {
-		secret, err := s.client.Logical().ReadWithData(s.secretPath, map[string][]string{
-			"version": {strconv.Itoa(version)},
+		secret, err := s.read(func() (*vaultapi.Secret, error) {
+			return s.client.Logical().ReadWithData(s.secretPath, map[string][]string{
+				"version": {strconv.Itoa(version)},
+			})
 		})
 		if err != nil {
 			return nil, err
@@ -106,8 +139,12 @@ func (s *Source) appendVersions(secrets map[string]string) (map[string]string, e
 // versions, sorts descending, skips the most-recent (current) version, and
 // returns up to previousVersions of the rest.
 func (s *Source) getPreviousVersions() ([]int, error) {
+	if s.previousVersions <= 0 {
+		return nil, nil
+	}
+
 	metadataPath := strings.Replace(s.secretPath, "/data/", "/metadata/", 1)
-	secret, err := s.client.Logical().Read(metadataPath)
+	secret, err := s.read(func() (*vaultapi.Secret, error) { return s.client.Logical().Read(metadataPath) })
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +204,7 @@ func secretDataStrings(secret *vaultapi.Secret) map[string]string {
 func init() {
 	ottoconfig.RegisterSourceFactory("hashicorp.vault", func(ctx *ottoconfig.Context) (ottoconfig.Source, error) {
 		if file.ShouldFallback(ctx, os.DirFS("."), file.DefaultFileName) {
-			return file.NewProperties(os.DirFS("."), file.DefaultFileName, ""), nil
+			return file.NewProperties(os.DirFS("."), file.DefaultFileName, "properties"), nil
 		}
 
 		secretPath, ok := ottoconfig.GetValueAsString(ctx.Configuration(), "otto.config.hashicorp.vault.path")
@@ -181,15 +218,46 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
+		// Absent when the caller pre-registered their own client.
+		reauth, _ := ottoconfig.GetClient[*reauthenticator](ctx.ClientRegistry())
 
 		previousVersions := ottoconfig.GetValueAsInt(ctx.Configuration(), "otto.config.hashicorp.vault.prev.versions", 1)
 
 		var sources []ottoconfig.Source
-		for _, path := range strings.Split(secretPath, ",") {
-			sources = append(sources, New(client, path, previousVersions))
+		for _, path := range ottoconfig.SplitList(secretPath) {
+			source := New(client, path, previousVersions)
+			if reauth != nil {
+				source.WithReauthentication(reauth.login)
+			}
+			sources = append(sources, source)
 		}
 		return ottoconfig.NewCombinedPropertiesSource(sources), nil
 	})
+}
+
+// reauthenticator logs the shared Vault client in again when its token
+// expires. Login is serialised so concurrent sources don't race on the
+// client's token.
+type reauthenticator struct {
+	mu     sync.Mutex
+	client *vaultapi.Client
+	method vaultapi.AuthMethod
+}
+
+func (r *reauthenticator) login(ctx context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	// The expired token must not be sent along with the login request.
+	r.client.ClearToken()
+	authInfo, err := r.client.Auth().Login(ctx, r.method)
+	if err != nil {
+		return fmt.Errorf("vault login failed: %w", err)
+	}
+	if authInfo == nil {
+		return fmt.Errorf("vault login returned no auth info")
+	}
+	return nil
 }
 
 func newAuthenticatedClient(ctx *ottoconfig.Context) (*vaultapi.Client, error) {
@@ -205,7 +273,8 @@ func newAuthenticatedClient(ctx *ottoconfig.Context) (*vaultapi.Client, error) {
 		return nil, err
 	}
 
-	authType := ottoconfig.GetValueAsStringOr(ctx.Configuration(), "otto.config.hashicorp.vault.auth.type", "approle")
+	authType := strings.ToLower(strings.TrimSpace(
+		ottoconfig.GetValueAsStringOr(ctx.Configuration(), "otto.config.hashicorp.vault.auth.type", "approle")))
 
 	var authMethod vaultapi.AuthMethod
 	switch authType {
@@ -261,5 +330,6 @@ func newAuthenticatedClient(ctx *ottoconfig.Context) (*vaultapi.Client, error) {
 	}
 	client.SetToken(authInfo.Auth.ClientToken)
 
+	ottoconfig.RegisterClient(ctx.ClientRegistry(), &reauthenticator{client: client, method: authMethod})
 	return client, nil
 }
