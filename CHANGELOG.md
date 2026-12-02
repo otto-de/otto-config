@@ -1,10 +1,14 @@
 # Release Notes
 
-## 0.1.16
+## 0.1.17
 * **[go]**: Add a native Go module ([go/](go/)) porting the library to Go with full feature parity: all six configuration sources (AWS AppConfig, Secrets Manager, Parameter Store, S3 toggles, Hashicorp Vault, local files), event-driven refresh via SQS/EventBridge, a REST configuration endpoint (plain `net/http` and gin integrations), and struct-tag based property binding (`bind` package) as the idiomatic Go equivalent of Java's `@PropertyValue`. See the [Go section](README.md#go) of the README for full Go documentation and usage examples.
 * **[go]**: Add runnable Go examples and demos, all under `go/examples/`: a zero-dependency `quickstart`, a full AWS/Vault-backed `direct` demonstrating direct in-process usage without HTTP/gin, and `plain` / `gin` REST-endpoint demo servers.
 * **[ci]**: Add a dedicated `go` job (gofmt, vet, build, test) to the `build-main.yml` workflow, and extend the release workflow to tag the Go module `go/vX.Y.Z` alongside each Java release. Go modules aren't published to Maven Central or GitHub Packages; they're consumed directly via `go get` (see [PUBLISHING.md](PUBLISHING.md#go-module)).
 * **[ci]**: Extend the `e2e` test harness (`DemoE2ETest`) to also build and launch the `go/examples/plain` binary against the shared docker-compose (moto/vault) stack, asserting the same fixture `/config` payload as the Spring, Helidon, and plain Java demos.
+
+## 0.1.16
+* **[core]**: Support Spring Boot 4. Spring Boot 4 moved `EnvironmentPostProcessor` to `org.springframework.boot` and deprecated the old interface for removal. The new `SpringBoot4EnvironmentPostProcessor` is registered under the new `spring.factories` key, next to the existing one for Spring Boot 3. Spring Boot 4 runs both, so the otto-config property source is only added once. Spring Boot 3 applications are unaffected.
+* **[build]**: Compile `SpringBoot4EnvironmentPostProcessor` against Spring Boot 4 in its own source set, packaged into the same jar. A new `springBoot4Test` suite, part of `check`, runs the jar in a Spring Boot 4 application.
 
 ## 0.1.15
 * **[core]**: Fix a race in `ConfigurationCache.setProperties()`: the cache was emptied (`clear()`) before being refilled (`putAll()`), so concurrent readers could briefly get `null` for keys that exist in the sources, on every refresh. The content is now swapped atomically as an immutable snapshot. `getProperties()` / `getPropertyNames()` now return an unmodifiable snapshot instead of the live map. Fixes [#7](https://github.com/otto-de/otto-config/issues/7).
