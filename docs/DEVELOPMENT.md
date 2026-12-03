@@ -109,14 +109,14 @@ cd demo/helidon
 
 ## Important: Refresh Scheduler for Local Testing
 
-When running demos with the **local** profile (file-based configuration), the configuration refresh scheduler is **disabled** to prevent connection errors when SSO credentials expire. This applies to:
+When running demos with the **local** profile (file-based configuration), the configuration refresh scheduler is **enabled** by default. This means the application will periodically refresh configuration from AWS AppConfig, Vault, and other sources.
 
-- **Spring Boot Demo**: The `local` profile in `application-local.yml` disables the refresh scheduler
-- **Helidon Demo**: The `local` profile in `application-local.properties` disables the refresh scheduler
+**Note on SSO credentials:** If you pause the debugger or leave the app running for a while, your AWS SSO credentials may expire. When the refresh scheduler runs and credentials have expired, AWS SDK will attempt to refresh them. Ensure your SSO session is active before launching the demos, or the refresh may fail.
 
-This is intentional for local testing. When running against real AWS AppConfig or Vault, the refresh scheduler remains active.
-
-**Why this matters:** When you pause the debugger or leave the app running for a while, AWS SSO tokens may expire. Without this setting disabled in the `local` profile, the app would attempt to refresh configuration from AWS and fail with an `SdkClientException`. By disabling the refresh scheduler for local testing, the app loads configuration once at startup and doesn't attempt to reconnect.
+If you experience credential expiration issues during debugging:
+1. Re-authenticate your AWS SSO session: `aws sso login --profile search-develop-admin`
+2. Restart the demo application
+3. Alternatively, you can temporarily disable the scheduler by setting `otto.config.scheduler.enabled=false` in the launch configuration environment variables
 
 ## Local Development with Vault
 
