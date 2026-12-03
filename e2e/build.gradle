@@ -29,21 +29,21 @@ dependencies {
 // their paths via system properties.
 
 def goModuleDir = rootProject.file('demo/go')
-def goDemoBinary = layout.buildDirectory.file('go-demo/plain-demo').get().asFile
+def goDemoBinary = layout.buildDirectory.file('go-demo/app-library-demo').get().asFile
 
-tasks.register('buildGoPlainDemo', Exec) {
+tasks.register('buildGoAppLibraryDemo', Exec) {
     inputs.dir(goModuleDir)
     outputs.file(goDemoBinary)
     workingDir goModuleDir
     doFirst { goDemoBinary.parentFile.mkdirs() }
-    commandLine 'go', 'build', '-o', goDemoBinary.absolutePath, './plain'
+    commandLine 'go', 'build', '-o', goDemoBinary.absolutePath, './app-library'
 }
 
 tasks.named('test') {
     dependsOn(':demo:spring:bootJar')
     dependsOn(':demo:helidon:installDist')
     dependsOn(':demo:java:installDist')
-    dependsOn('buildGoPlainDemo')
+    dependsOn('buildGoAppLibraryDemo')
     doFirst {
         def bootJar = project(':demo:spring').tasks.named('bootJar').get().archiveFile.get().asFile
         systemProperty 'e2e.spring.jar', bootJar.absolutePath

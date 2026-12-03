@@ -107,6 +107,17 @@ cd demo/helidon
 ./gradlew run -Pmp.config.profile=local
 ```
 
+## Important: Refresh Scheduler for Local Testing
+
+When running demos with the **local** profile (file-based configuration), the configuration refresh scheduler is **disabled** to prevent connection errors when SSO credentials expire. This applies to:
+
+- **Spring Boot Demo**: The `local` profile in `application-local.yml` disables the refresh scheduler
+- **Helidon Demo**: The `local` profile in `application-local.properties` disables the refresh scheduler
+
+This is intentional for local testing. When running against real AWS AppConfig or Vault, the refresh scheduler remains active.
+
+**Why this matters:** When you pause the debugger or leave the app running for a while, AWS SSO tokens may expire. Without this setting disabled in the `local` profile, the app would attempt to refresh configuration from AWS and fail with an `SdkClientException`. By disabling the refresh scheduler for local testing, the app loads configuration once at startup and doesn't attempt to reconnect.
+
 ## Local Development with Vault
 
 For testing Hashicorp Vault integration locally:
@@ -153,30 +164,45 @@ gofmt -l .      # should print nothing; run `gofmt -w .` to fix
 go test ./...
 ```
 
-### Running Go Demos & Examples
+### Running Go Demos
+
+The Go demos load configuration from real AWS AppConfig and Vault, just like the Java examples.
+
+**Using VS Code (Recommended)**
+
+Just use **Run & Debug** (Cmd+Shift+D):
+- Select **"Go App Library Demo"** or **"Go Gin Framework Demo"**
+- Click the green play button
+
+The launch configuration will:
+1. Run the `vault` pre-launch task which:
+   - Starts the Vault server via `demo/ci/start_vault.sh`
+   - Waits for credentials to be written to `.env` file
+2. Load `VAULT_ROLE_ID` and `VAULT_SECRET_ID` from `.env` via the `envFile` setting
+3. Set AWS credentials (`AWS_PROFILE=search-develop-admin`, `AWS_REGION=eu-central-1`)
+4. Launch the Go debugger with all required environment variables
+5. Demo connects to real AWS AppConfig
+
+The `.env` file is created in the project root by the vault startup script and is in `.gitignore` (never committed).
+
+**Command-line Setup**
 
 ```bash
+# Start Vault server (this creates .env with credentials)
+./demo/ci/start_vault.sh
+
+# In another terminal, verify .env was created
+cat .env
+
+# Set the environment variables
+source .env
+export AWS_PROFILE=search-develop-admin
+export AWS_REGION=eu-central-1
+
+# Run a demo
 cd demo/go
-
-# Simplest possible usage: local embedded file, no AWS/network
-go run ./quickstart
-
-# Plain net/http demo server
-go run ./plain
-
-# Gin demo server with the REST configuration endpoint
-go run ./gin
-```
-
-`direct` and `gin` exercise the full AWS/Vault source stack and expect the
-`demo/local` docker-compose stack (moto + Vault + AppConfigData stub) to be running, the same as
-the Java `moto` profile (run from the repository root):
-
-```bash
-cd demo/local && docker compose up -d
-until [ -f .env ]; do sleep 1; done
-source ./.env && cd ../go
-go run ./direct
+go run ./app-library
+go run ./gin-framework
 ```
 
 ## VS Code Development Setup
@@ -214,9 +240,8 @@ Create `.vscode/launch.json` for debugging demo applications:
             "mainClass": "de.otto.config.demo.Main",
             "projectName": "java",
             "env": {
-                "OTTO_CONFIG_HASHICORP_VAULT_AUTH_TYPE": "approle",
-                "OTTO_CONFIG_HASHICORP_VAULT_URL": "http://localhost:8200",
-                "OTTO_CONFIG_SOURCES_ENABLED": "file"
+                "AWS_REGION": "eu-central-1",
+                "AWS_PROFILE": "search-develop-admin"
             },
             "preLaunchTask": "vault"
         },
@@ -230,9 +255,8 @@ Create `.vscode/launch.json` for debugging demo applications:
                 "--spring.profiles.active=local"
             ],
             "env": {
-                "OTTO_CONFIG_HASHICORP_VAULT_AUTH_TYPE": "approle",
-                "OTTO_CONFIG_HASHICORP_VAULT_URL": "http://localhost:8200",
-                "OTTO_CONFIG_SOURCES_ENABLED": "file"
+                "AWS_REGION": "eu-central-1",
+                "AWS_PROFILE": "search-develop-admin"
             },
             "preLaunchTask": "vault"
         },
@@ -244,15 +268,57 @@ Create `.vscode/launch.json` for debugging demo applications:
             "projectName": "helidon",
             "vmArgs": "-Dmp.config.profile=local",
             "env": {
-                "OTTO_CONFIG_HASHICORP_VAULT_AUTH_TYPE": "approle",
-                "OTTO_CONFIG_HASHICORP_VAULT_URL": "http://localhost:8200",
-                "OTTO_CONFIG_SOURCES_ENABLED": "file"
+                "AWS_REGION": "eu-central-1",
+                "AWS_PROFILE": "search-develop-admin"
             },
+            "preLaunchTask": "vault"
+        },
+        {
+            "type": "go",
+            "name": "Go App Library Demo",
+            "request": "launch",
+            "mode": "debug",
+            "program": "${workspaceFolder}/demo/go/app-library",
+            "cwd": "${workspaceFolder}/demo/go/app-library",
+            "env": {
+                "AWS_REGION": "eu-central-1",
+                "AWS_PROFILE": "search-develop-admin"
+            },
+            "envFile": "${workspaceFolder}/.env",
+            "preLaunchTask": "vault"
+        },
+        {
+            "type": "go",
+            "name": "Go Gin Framework Demo",
+            "request": "launch",
+            "mode": "debug",
+            "program": "${workspaceFolder}/demo/go/gin-framework",
+            "cwd": "${workspaceFolder}/demo/go/gin-framework",
+            "env": {
+                "AWS_REGION": "eu-central-1",
+                "AWS_PROFILE": "search-develop-admin"
+            },
+            "envFile": "${workspaceFolder}/.env",
             "preLaunchTask": "vault"
         }
     ]
 }
 ```
+
+The launch configurations include:
+
+**Java Demos** (require `preLaunchTask: "vault"`):
+- **Java Demo**: Plain Java application
+- **Spring Boot Demo**: Spring Boot with local profile
+- **Helidon Demo**: MicroProfile/Helidon server
+
+All Java demos load configuration from AWS AppConfig using the `search-develop-admin` AWS profile.
+
+**Go Demos** (debuggable with Go extension):
+- **Go App Library Demo**: How to integrate otto-config into your Go service (standard pattern)
+- **Go Gin Framework Demo**: Gin framework integration with REST endpoint for serving config
+
+All Go demos load configuration from AWS AppConfig using the `search-develop-admin` AWS profile.
 
 ### Environment Variables
 
