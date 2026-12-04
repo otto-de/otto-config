@@ -39,6 +39,10 @@ If you find a bug or have a feature request:
 
 ### Code Style
 
+This repository contains parallel **Java, Go and Python** implementations that are kept at feature
+parity: a feature or fix in one belongs in all three. See [AGENTS.md](AGENTS.md) for the rules and the
+per-language build/test commands.
+
 - Use **Java 21** language features appropriately
 - Follow standard Java naming conventions
 - Use Lombok annotations where appropriate

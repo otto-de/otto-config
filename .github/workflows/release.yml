@@ -3,6 +3,7 @@
 # HOW TO TRIGGER A RELEASE
 # -------------------------
 # 1. Update `otto_config_version` in build.gradle to a non-SNAPSHOT version.
+#    Update `version` in python/pyproject.toml to the same version (without the .dev0 suffix).
 # 2. Update CHANGELOG.md with a "## <version>" entry.
 # 3. Commit and push:
 #      git commit -am "chore: prepare release 0.2.0"
@@ -11,7 +12,8 @@
 #      gh workflow run release.yml -f version=0.2.0
 #    Or use the GitHub Actions UI: Actions → Release → Run workflow.
 #
-# After a successful release, bump build.gradle to the next SNAPSHOT version and commit.
+# After a successful release, bump build.gradle (next -SNAPSHOT) and python/pyproject.toml
+# (next .dev0) and commit.
 
 name: Release
 
@@ -159,3 +161,65 @@ jobs:
           path: |
             build/jreleaser/output.properties
             build/jreleaser/trace.log
+
+  # The Python package is published to PyPI via Trusted Publishing (OIDC), so no API token is
+  # stored in GitHub. It runs only after the Java release (and its `vX.Y.Z` tag) succeeded, and
+  # shares that version number. Setup: see PUBLISHING.md ("Python Package").
+  python:
+    name: Release Python package ${{ inputs.version }}
+    needs: release
+    runs-on: ubuntu-latest
+    environment: pypi
+
+    permissions:
+      contents: write   # needed to attach the distributions to the GitHub release
+      id-token: write   # needed for PyPI Trusted Publishing
+
+    defaults:
+      run:
+        working-directory: python
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: python/uv.lock
+
+      - name: Validate version matches python/pyproject.toml
+        run: |
+          DECLARED=$(grep -m1 '^version = ' pyproject.toml | grep -o '"[^"]*"' | tr -d '"')
+          if [ "$DECLARED" != "${{ inputs.version }}" ]; then
+            echo "ERROR: Input version '${{ inputs.version }}' does not match python/pyproject.toml version '$DECLARED'."
+            echo "Update python/pyproject.toml first (remove the .dev0 suffix), commit, then re-run this workflow."
+            exit 1
+          fi
+          echo "Version check passed: $DECLARED"
+
+      - name: Install dependencies
+        run: uv sync --python 3.13
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: mypy
+        run: uv run mypy
+
+      - name: Run tests
+        run: uv run pytest
+
+      - name: Build sdist and wheel
+        run: uv build
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: python/dist/
+
+      - name: Attach distributions to the GitHub release
+        run: gh release upload "v${{ inputs.version }}" dist/* --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

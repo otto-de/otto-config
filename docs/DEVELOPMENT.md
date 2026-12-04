@@ -2,10 +2,11 @@
 
 This guide provides detailed instructions for setting up your development environment to work on Otto Config.
 
-This repository contains two independent implementations of otto-config: the **Java** library
-(root Gradle project + `demo/java`, `demo/spring`, `demo/helidon`) and the **Go** module (`go/`,
-with its runnable examples in `demo/go`). This guide covers Java first; see
-[Go Development](#go-development) below for the Go-specific workflow.
+This repository contains three independent implementations of otto-config: the **Java** library
+(root Gradle project + `demo/java`, `demo/spring`, `demo/helidon`), the **Go** module (`go/`,
+with its runnable examples in `demo/go`) and the **Python** package (`python/`). This guide covers
+Java first; see [Go Development](#go-development) and [Python Development](#python-development)
+below for the Go- and Python-specific workflows.
 
 ## Prerequisites
 
@@ -204,6 +205,55 @@ cd demo/go
 go run ./app-library
 go run ./gin-framework
 ```
+
+## Python Development
+
+The Python package lives entirely in [python/](../python/) (`src/otto_config` for the library,
+`tests/` for its tests) and is managed with [uv](https://docs.astral.sh/uv/). See the
+[Python section](../README.md#python) of the main README for usage documentation; this section covers
+the build/test workflow only.
+
+### Prerequisites
+
+- **Python 3.11+**
+- **uv** (`brew install uv` or see the [uv docs](https://docs.astral.sh/uv/getting-started/installation/))
+
+### Build & Test
+
+```bash
+cd python
+
+uv sync                          # creates .venv with the library and all dev dependencies
+uv run pytest                    # tests (AWS and Vault clients are mocked; no network needed)
+uv run ruff check .              # lint
+uv run ruff format --check .     # formatting; run `uv run ruff format .` to fix
+uv run mypy                      # strict type check of src/
+uv build                         # sdist + wheel in dist/
+```
+
+To check another interpreter, e.g. the minimum supported version: `uv run --python 3.11 --isolated pytest`.
+
+### Running Python Demos
+
+The demos live in [demo/python](../demo/python) as a separate, unpublished project that depends on the
+local `python/` package (editable). Run `uv sync` there once, then:
+
+```bash
+cd demo/python
+
+# Offline: reads demo/python/properties.json, no AWS or Vault
+OTTO_CONFIG_PROFILE=local uv run python app_library.py
+OTTO_CONFIG_PROFILE=local uv run python fastapi_framework.py
+OTTO_CONFIG_PROFILE=local uv run python flask_framework.py
+
+# Against AWS and Vault: start Vault first (writes .env), as for the Go demos
+cd ../.. && ./demo/ci/start_vault.sh && source .env && cd demo/python
+export AWS_REGION=eu-central-1 AWS_PROFILE=search-develop-admin
+uv run python app_library.py
+```
+
+In VS Code use the **Python …** entries in **Run & Debug**; the configurations to add to your
+(git-ignored) `.vscode/launch.json` are in the [README](../README.md#python-demos).
 
 ## VS Code Development Setup
 

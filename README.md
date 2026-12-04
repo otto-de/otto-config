@@ -3,16 +3,17 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Java Version](https://img.shields.io/badge/Java-21+-orange.svg)](https://openjdk.java.net/)
 [![Go Version](https://img.shields.io/badge/Go-1.24+-00ADD8.svg)](https://go.dev/)
+[![Python Version](https://img.shields.io/badge/Python-3.11+-3776AB.svg)](https://www.python.org/)
 ![OSS Lifecycle](https://img.shields.io/osslifecycle?file_url=https%3A%2F%2Fgithub.com%2Fotto-de%2Fotto-config%2Fblob%2Fmain%2FOSSMETADATA)
 
-A library for dynamic, centralized configuration management using AWS AppConfig, Secrets Manager, Parameter Store, and Hashicorp Vault. Otto Config lets you update feature toggles and application properties across distributed services without redeploying code. Available for both **Java** and **Go**.
+A library for dynamic, centralized configuration management using AWS AppConfig, Secrets Manager, Parameter Store, and Hashicorp Vault. Otto Config lets you update feature toggles and application properties across distributed services without redeploying code. Available for **Java**, **Go** and **Python**.
 
 ## Table of Contents
 - [Features](#features)
 - [Quick Start](#quick-start)
 - [Framework Integration](#framework-integration)
 - [Go](#go)
-- [Configuration Sources](#configuration-sources)
+- [Python](#python)- [Configuration Sources](#configuration-sources)
 - [Metrics](#metrics)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
@@ -283,6 +284,212 @@ See **[demo/go](demo/go)** for complete, runnable programs: a zero-dependency
 `quickstart`, a full AWS/Vault-backed `direct` example, and the `plain` net/http and `gin`
 REST-endpoint demo servers.
 
+## Python
+
+Otto Config is also available as a Python package at [`python/`](python/) (`otto-config`, import name
+`otto_config`), with full feature parity: the same six configuration sources, event-driven refresh, a
+REST endpoint for FastAPI and Flask, and dataclass binding as the Pythonic counterpart of Java's
+`@PropertyValue`. It requires **Python 3.11+** and uses blocking I/O (boto3) with a background-thread
+scheduler.
+
+### Install
+
+```bash
+pip install otto-config                   # core + AWS sources (boto3)
+pip install "otto-config[vault]"          # + Hashicorp Vault source (hvac)
+pip install "otto-config[fastapi]"        # + FastAPI integration
+pip install "otto-config[flask]"          # + Flask integration
+pip install "otto-config[all]"            # everything
+```
+
+### Read configuration directly
+
+```python
+from otto_config import Cache, ConfigurationProvider, Context, get_value_as_bool
+
+# The bootstrap configuration tells Otto Config which sources to use and how to reach them.
+bootstrap = Cache({
+    "otto.config.sources.enabled": "aws.appconfig.properties,aws.secrets,aws.ssm",
+    "otto.config.aws.secrets.arn": "arn:aws:secretsmanager:eu-central-1:123456789012:secret:my-secret",
+})
+ctx = Context("my-application", profile="production", configuration=bootstrap)
+provider = ConfigurationProvider(ctx)
+
+database_url = provider.get_value_or("database.url", "jdbc:h2:mem:testdb")
+search_enabled = get_value_as_bool(provider, "feature.search.enabled", False)
+```
+
+Sources are enabled through the same `otto.config.sources.enabled` convention as Java and Go. Built-in
+sources are imported on demand, so there is nothing to register (and `hvac` is only needed if
+`hashicorp.vault` is enabled). With a `local`, `test` or `integration-test` profile (or none), the AWS
+and Vault sources read `properties.json` from the working directory instead, if it exists.
+
+### Bind values onto a dataclass
+
+```python
+from dataclasses import dataclass
+from otto_config.bind import config_field, register
+
+@dataclass
+class AppConfig:
+    database_url: str = config_field("database.url", default="jdbc:h2:mem:testdb")
+    search_enabled: bool = config_field("feature.search.enabled", default=False)
+    hosts: list[str] = config_field("hosts", default_factory=list)  # comma-separated
+
+cfg = AppConfig()
+register(ctx, "app-config", cfg)
+# cfg is re-populated automatically on every refresh.
+```
+
+Supported field types are `str`, `bool`, `int`, `float` and `list[str]` (optionally `| None`); nested
+dataclasses are bound recursively. Values that cannot be converted fall back to the field default.
+
+### Keep configuration fresh in the background
+
+```python
+from otto_config import scheduler
+
+sched = scheduler.start_default(ctx)  # full refresh every 5m, poll every 10s (None if disabled)
+...
+if sched:
+    sched.stop()
+```
+
+### REST endpoint (FastAPI or Flask)
+
+```python
+from fastapi import FastAPI
+from otto_config.integrations.fastapi import create_router
+
+app = FastAPI()
+app.include_router(create_router(ctx))  # GET /configs, /configs/{key}, /{app}/configs, /{app}/configs/{key}
+```
+
+```python
+from flask import Flask
+from otto_config.integrations.flask import create_blueprint
+
+app = Flask(__name__)
+app.register_blueprint(create_blueprint(ctx))
+```
+
+Both are thin wrappers around the framework-independent `otto_config.endpoint.EndpointHandler`. Secret-backed
+properties (Secrets Manager, Vault, SSM `SecureString`) are always excluded from endpoint responses, the
+same as in Java and Go.
+
+### Python module layout
+
+| Source | Module | `otto.config.sources.enabled` id |
+|--------|--------|----------------------------------|
+| **AWS AppConfig** | [`otto_config.sources.appconfig`](python/src/otto_config/sources/appconfig.py) | `aws.appconfig.properties`, `aws.appconfig.toggles` |
+| **AWS Secrets Manager** | [`otto_config.sources.secrets_manager`](python/src/otto_config/sources/secrets_manager.py) | `aws.secrets` |
+| **AWS Parameter Store (SSM)** | [`otto_config.sources.ssm`](python/src/otto_config/sources/ssm.py) | `aws.ssm` |
+| **Hashicorp Vault** | [`otto_config.sources.vault`](python/src/otto_config/sources/vault.py) | `hashicorp.vault` |
+| **AWS S3 (Toggles)** | [`otto_config.sources.s3_toggles`](python/src/otto_config/sources/s3_toggles.py) | `aws.s3.toggles` |
+| **Local Files** | [`otto_config.sources.file`](python/src/otto_config/sources/file.py) | (used as fallback and directly) |
+
+Custom sources subclass `otto_config.Source` and are plugged in with `register_source_factory(id, factory)`.
+A pre-configured client (e.g. with a custom endpoint, or a stub in tests) can be supplied by registering it
+under the source module's `CLIENT_KEY` in a `ClientRegistry` passed to `Context(client_registry=...)`.
+Infrastructure requirements (IAM permissions, Terraform) are identical to Java -- see the
+[AWS Setup Guide](docs/AWS_SETUP.md).
+
+For the Python build/test workflow (uv, pytest, ruff, mypy), see
+[Python Development](docs/DEVELOPMENT.md#python-development) in the Development Guide.
+
+### Python demos
+
+[demo/python](demo/python) contains runnable programs: `app_library.py` (direct use in a long-running
+app, no HTTP), `fastapi_framework.py` and `flask_framework.py` (REST configuration endpoint). Like the Go
+demos they load configuration from AWS and Vault; with `OTTO_CONFIG_PROFILE=local` they read
+[`demo/python/properties.json`](demo/python/properties.json) instead and need neither.
+
+```bash
+cd demo/python && uv sync
+
+# Offline, no AWS or Vault required
+OTTO_CONFIG_PROFILE=local uv run python fastapi_framework.py     # then: curl localhost:8080/configs
+
+# Against AWS and the local Vault (from the repository root: starts Vault and writes .env)
+./demo/ci/start_vault.sh && source .env
+export AWS_REGION=eu-central-1 AWS_PROFILE=search-develop-admin
+cd demo/python && uv run python app_library.py
+```
+
+Note that boto3 itself only reads `AWS_DEFAULT_REGION`; Otto Config additionally honours `AWS_REGION`
+(which takes precedence), like the Java and Go AWS SDKs.
+
+**VS Code.** `.vscode/` is git-ignored, so add these configurations to your own `.vscode/launch.json` (they
+need the *Python Debugger* extension) and the two tasks below to `.vscode/tasks.json`, next to the existing
+`vault` task, then pick them in **Run & Debug**:
+
+```json
+{
+    "type": "debugpy",
+    "name": "Python App Library Demo",
+    "request": "launch",
+    "program": "${workspaceFolder}/demo/python/app_library.py",
+    "cwd": "${workspaceFolder}/demo/python",
+    "python": "${workspaceFolder}/demo/python/.venv/bin/python",
+    "console": "integratedTerminal",
+    "env": { "AWS_REGION": "eu-central-1", "AWS_PROFILE": "search-develop-admin" },
+    "envFile": "${workspaceFolder}/.env",
+    "preLaunchTask": "python-demo-setup"
+},
+{
+    "type": "debugpy",
+    "name": "Python FastAPI Framework Demo",
+    "request": "launch",
+    "program": "${workspaceFolder}/demo/python/fastapi_framework.py",
+    "cwd": "${workspaceFolder}/demo/python",
+    "python": "${workspaceFolder}/demo/python/.venv/bin/python",
+    "console": "integratedTerminal",
+    "env": { "AWS_REGION": "eu-central-1", "AWS_PROFILE": "search-develop-admin" },
+    "envFile": "${workspaceFolder}/.env",
+    "preLaunchTask": "python-demo-setup"
+},
+{
+    "type": "debugpy",
+    "name": "Python Flask Framework Demo",
+    "request": "launch",
+    "program": "${workspaceFolder}/demo/python/flask_framework.py",
+    "cwd": "${workspaceFolder}/demo/python",
+    "python": "${workspaceFolder}/demo/python/.venv/bin/python",
+    "console": "integratedTerminal",
+    "env": { "AWS_REGION": "eu-central-1", "AWS_PROFILE": "search-develop-admin" },
+    "envFile": "${workspaceFolder}/.env",
+    "preLaunchTask": "python-demo-setup"
+},
+{
+    "type": "debugpy",
+    "name": "Python FastAPI Framework Demo (offline)",
+    "request": "launch",
+    "program": "${workspaceFolder}/demo/python/fastapi_framework.py",
+    "cwd": "${workspaceFolder}/demo/python",
+    "python": "${workspaceFolder}/demo/python/.venv/bin/python",
+    "console": "integratedTerminal",
+    "env": { "AWS_REGION": "eu-central-1", "OTTO_CONFIG_PROFILE": "local" },
+    "preLaunchTask": "uv-sync-demo-python"
+}
+```
+
+```json
+{
+    "label": "uv-sync-demo-python",
+    "type": "shell",
+    "command": "uv",
+    "args": ["sync"],
+    "options": { "cwd": "${workspaceFolder}/demo/python" },
+    "problemMatcher": []
+},
+{
+    "label": "python-demo-setup",
+    "dependsOn": ["vault", "uv-sync-demo-python"],
+    "dependsOrder": "sequence",
+    "problemMatcher": []
+}
+```
+
 ## Configuration Sources
 
 Otto Config supports multiple configuration sources that can be used together or independently.
@@ -400,9 +607,9 @@ See **[docs/ADVANCED.md#metrics](docs/ADVANCED.md#metrics)** for the full event 
 
 - **[AWS Setup Guide](docs/AWS_SETUP.md)** — Detailed AWS configuration for AppConfig, Secrets Manager, Parameter Store, and Vault
 - **[Advanced Topics](docs/ADVANCED.md)** — Architecture diagrams, custom sources, custom providers, priority order
-- **[Development Guide](docs/DEVELOPMENT.md)** — Local development setup, VS Code configuration, testing (Java and [Go](docs/DEVELOPMENT.md#go-development))
+- **[Development Guide](docs/DEVELOPMENT.md)** — Local development setup, VS Code configuration, testing (Java, [Go](docs/DEVELOPMENT.md#go-development) and [Python](docs/DEVELOPMENT.md#python-development))
 - **[Contributing](CONTRIBUTING.md)** — How to contribute to the project
-- **[Publishing](PUBLISHING.md)** — Release and publishing process (JReleaser → Maven Central + GitHub Packages; Go module tagging)
+- **[Publishing](PUBLISHING.md)** — Release and publishing process (JReleaser → Maven Central + GitHub Packages; Go module tagging; PyPI)
 - **[Changelog](CHANGELOG.md)** — Release notes per version
 
 ## Examples
@@ -415,6 +622,7 @@ Complete working examples are available in the `demo/` directory:
 - **[demo/go/direct](demo/go/direct)** — Reading config directly in a long-running Go app, no HTTP/gin
 - **[demo/go/plain](demo/go/plain)** — Plain Go `net/http` demo server
 - **[demo/go/gin](demo/go/gin)** — Gin demo server with the REST configuration endpoint
+- **[demo/python](demo/python)** — Python demos: direct library use (`app_library.py`) and REST-endpoint servers for FastAPI and Flask; runs offline with `OTTO_CONFIG_PROFILE=local`
 
 Run examples locally (from the repo root — the Gradle wrapper only exists there):
 ```bash

@@ -161,6 +161,39 @@ go get github.com/otto-de/otto-config/go@v0.2.0
 (It may take a few minutes for a brand-new tag to be indexed by `proxy.golang.org`; `go get` falls
 back to fetching directly from GitHub in the meantime.)
 
+## Python Package
+
+The Python package in [python/](python/) is released by the same `release.yml` workflow and shares
+the Java version number. After the Java release (and its `vX.Y.Z` tag) succeeded, a follow-up `python`
+job validates, tests and builds the package, publishes it to [PyPI](https://pypi.org/project/otto-config/)
+and attaches the sdist and wheel to the GitHub release.
+
+**Before releasing**, set `version` in [python/pyproject.toml](python/pyproject.toml) to the release
+version without the `.dev0` suffix (e.g. `0.2.0`, not `0.2.0.dev0`), next to the `build.gradle` change;
+the job fails if the two do not match the `version` input. **After releasing**, bump it to the next
+development version (e.g. `0.3.0.dev0`) together with the `-SNAPSHOT` bump. Run `uv lock` in `python/`
+afterwards so `uv.lock` stays in sync.
+
+### One-time PyPI setup (Trusted Publishing)
+
+No API token is stored; the job authenticates to PyPI with GitHub's OIDC identity.
+
+1. On PyPI, create the `otto-config` project (or a *pending publisher* for it) and add a trusted
+   publisher with: owner `otto-de`, repository `otto-config`, workflow `release.yml`, environment `pypi`.
+2. In the GitHub repository settings, create an environment named `pypi` (optionally with required
+   reviewers as a manual approval gate).
+
+PyPI releases are **immutable** like Maven Central: a published version cannot be overwritten. If a
+release is bad, bump to the next patch version and release again.
+
+### Local testing
+
+```bash
+cd python
+uv build                                  # builds dist/*.tar.gz and dist/*.whl
+uv run --with twine twine check dist/*    # optional metadata check
+```
+
 ## Consuming the Published Artifact
 
 ### From Maven Central
@@ -193,6 +226,16 @@ go get github.com/otto-de/otto-config/go@v0.2.0
 
 ```go
 import ottoconfig "github.com/otto-de/otto-config/go"
+```
+
+### From PyPI (Python package)
+
+```bash
+pip install otto-config==0.2.0
+```
+
+```python
+from otto_config import Context, ConfigurationProvider
 ```
 
 ## References

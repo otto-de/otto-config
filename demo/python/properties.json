@@ -1,0 +1,13 @@
+{
+    "properties": {
+        "myKey1": "value-from-local-file",
+        "myKey2": "value1;value2",
+        "logging.enabled": "true",
+        "some_secret": "not-really-secret",
+        "some_ssm_value": "from-the-file"
+    },
+    "toggles": {
+        "new_feature": { "enabled": true },
+        "beta_ui": { "enabled": false }
+    }
+}
