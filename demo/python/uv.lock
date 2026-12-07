@@ -472,7 +472,7 @@ wheels = [
 
 [[package]]
 name = "otto-config"
-version = "0.1.17.dev0"
+version = "0.1.17"
 source = { editable = "../../python" }
 dependencies = [
     { name = "boto3" },

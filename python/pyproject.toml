@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "otto-config"
-version = "0.1.17.dev0"
+version = "0.1.17"
 description = "Dynamic, centralized configuration management using AWS AppConfig, Secrets Manager, Parameter Store and Hashicorp Vault."
 readme = "README.md"
 license = "Apache-2.0"

@@ -215,8 +215,8 @@ Set `version` in [python/pyproject.toml](python/pyproject.toml) to the release v
 [python/CHANGELOG.md](python/CHANGELOG.md). Then commit and push to `main`:
 
 ```bash
-cd python && uv lock && cd ..
-git add python/pyproject.toml python/uv.lock python/CHANGELOG.md
+(cd python && uv lock) && (cd demo/python && uv lock)   # the demo's lock file records the package version
+git add python/pyproject.toml python/uv.lock demo/python/uv.lock python/CHANGELOG.md
 git commit -m "chore(python): prepare Python release 0.2.0"
 git push
 ```
@@ -245,7 +245,7 @@ The [`.github/workflows/release-python.yml`](.github/workflows/release-python.ym
 ### 3. Bump to the next development version
 
 After a successful release, set `version` in `python/pyproject.toml` to the next development version
-(e.g. `0.3.0.dev0`), run `uv lock` in `python/`, and commit.
+(e.g. `0.3.0.dev0`), run `uv lock` in `python/` and `demo/python/`, and commit.
 
 ### One-time PyPI setup (API token)
 

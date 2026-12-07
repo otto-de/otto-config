@@ -7,7 +7,7 @@
 # HOW TO TRIGGER A PYTHON RELEASE
 # -------------------------------
 # 1. Set `version` in python/pyproject.toml to the release version (no .dev0 suffix) and run `uv lock`
-#    in python/.
+#    in python/ and demo/python/ (the demo's lock file records the package version).
 # 2. Add a "## <version>" entry to python/CHANGELOG.md.
 # 3. Commit and push to main.
 # 4. Trigger this workflow, specifying the version:
