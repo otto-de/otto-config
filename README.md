@@ -182,7 +182,8 @@ same six configuration sources, event-driven refresh, and a REST endpoint -- plu
 additions like struct-tag binding.
 
 > The module lives in the `go/` subdirectory of this repository, so its releases are tagged
-> `go/vX.Y.Z` rather than a bare `vX.Y.Z` (see [PUBLISHING.md](PUBLISHING.md#go-module) for why).
+> `go/vX.Y.Z` rather than a bare `vX.Y.Z`, and are versioned independently of the Java library
+> (see [PUBLISHING.md](PUBLISHING.md#go-module)).
 
 ### Add the dependency
 
@@ -609,7 +610,7 @@ See **[docs/ADVANCED.md#metrics](docs/ADVANCED.md#metrics)** for the full event 
 - **[Advanced Topics](docs/ADVANCED.md)** — Architecture diagrams, custom sources, custom providers, priority order
 - **[Development Guide](docs/DEVELOPMENT.md)** — Local development setup, VS Code configuration, testing (Java, [Go](docs/DEVELOPMENT.md#go-development) and [Python](docs/DEVELOPMENT.md#python-development))
 - **[Contributing](CONTRIBUTING.md)** — How to contribute to the project
-- **[Publishing](PUBLISHING.md)** — Release and publishing process (JReleaser → Maven Central + GitHub Packages; Go module tagging; PyPI)
+- **[Publishing](PUBLISHING.md)** — Release and publishing process (JReleaser → Maven Central + GitHub Packages for Java; separate release workflows for the Go module and the PyPI package)
 - **[Changelog](CHANGELOG.md)** — Release notes per version
 
 ## Examples

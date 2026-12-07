@@ -1,0 +1,160 @@
+# Releases the Python package in `python/` to PyPI independently of the Java library and the Go module.
+#
+# The package is published as `otto-config` on PyPI with an API token stored in the PYPI_API_TOKEN
+# secret (see PUBLISHING.md, "Python Package"). The repository tag is `python/vX.Y.Z`, mirroring the
+# `go/vX.Y.Z` tag of the Go module, because the package lives in a subdirectory and has its own version.
+#
+# HOW TO TRIGGER A PYTHON RELEASE
+# -------------------------------
+# 1. Set `version` in python/pyproject.toml to the release version (no .dev0 suffix) and run `uv lock`
+#    in python/.
+# 2. Add a "## <version>" entry to python/CHANGELOG.md.
+# 3. Commit and push to main.
+# 4. Trigger this workflow, specifying the version:
+#      gh workflow run release-python.yml -f version=0.2.0
+#    Or use the GitHub Actions UI: Actions -> Release Python -> Run workflow.
+#
+# After a successful release, bump python/pyproject.toml to the next development version
+# (e.g. 0.3.0.dev0) and commit.
+#
+# The Python version number is independent of the Java version (build.gradle) and the Go version.
+# The Java and Go releases (release-java.yml, release-go.yml) never touch Python tags or PyPI.
+
+name: Release Python
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Python package release version, X.Y.Z without 'v' prefix (tag becomes python/vX.Y.Z)"
+        required: true
+        type: string
+
+concurrency:
+  group: release-python
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release python/v${{ inputs.version }}
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write   # needed to push the python/vX.Y.Z tag and create the GitHub release
+
+    env:
+      VERSION: ${{ inputs.version }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # need full history and tags
+
+      - name: Validate version
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: Version '$VERSION' must be X.Y.Z (no 'v' prefix, no suffix)."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/python/v${VERSION}" >/dev/null; then
+            echo "ERROR: Tag python/v${VERSION} already exists. PyPI versions are immutable; bump the version."
+            exit 1
+          fi
+          DECLARED=$(grep -m1 '^version = ' python/pyproject.toml | grep -o '"[^"]*"' | tr -d '"')
+          if [ "$DECLARED" != "$VERSION" ]; then
+            echo "ERROR: Input version '$VERSION' does not match python/pyproject.toml version '$DECLARED'."
+            echo "Update python/pyproject.toml first (remove the .dev0 suffix), commit, then re-run this workflow."
+            exit 1
+          fi
+          echo "Version check passed: $VERSION"
+
+      - name: Build release notes from python/CHANGELOG.md and git history
+        run: |
+          mkdir -p "$RUNNER_TEMP"
+          NOTES="$RUNNER_TEMP/python-release-notes.md"
+
+          # Everything between "## <version>" and the next "## " heading.
+          awk -v header="## ${VERSION}" '
+            $0 == header { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' python/CHANGELOG.md | sed '/^[[:space:]]*$/d' > "$NOTES"
+          if [ ! -s "$NOTES" ]; then
+            echo "ERROR: No changelog entry found for version '${VERSION}' in python/CHANGELOG.md."
+            echo "Add a '## ${VERSION}' section to python/CHANGELOG.md before releasing."
+            exit 1
+          fi
+
+          # Append the commits that touched python/ since the previous Python release.
+          PREV_TAG=$(git tag --list 'python/v*' --sort=-version:refname | head -1)
+          if [ -n "$PREV_TAG" ]; then
+            echo "" >> "$NOTES"
+            echo "## Commits since ${PREV_TAG}" >> "$NOTES"
+            git log "${PREV_TAG}..HEAD" --pretty=format:"- %h %s" --no-merges -- python/ >> "$NOTES"
+          fi
+
+          echo "--- python-release-notes.md ---"
+          cat "$NOTES"
+          echo "NOTES_FILE=$NOTES" >> "$GITHUB_ENV"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: python/uv.lock
+
+      - name: Install dependencies
+        working-directory: python
+        run: uv sync --locked --python 3.13
+
+      - name: Ruff lint
+        working-directory: python
+        run: uv run ruff check .
+
+      - name: Ruff format
+        working-directory: python
+        run: uv run ruff format --check .
+
+      - name: mypy
+        working-directory: python
+        run: uv run mypy
+
+      - name: Test (Python 3.13)
+        working-directory: python
+        run: uv run pytest
+
+      - name: Test (Python 3.11, the minimum supported version)
+        working-directory: python
+        run: uv run --python 3.11 --isolated pytest
+
+      - name: Build sdist and wheel
+        working-directory: python
+        run: uv build
+
+      # PyPI versions are immutable, so this is the point of no return: everything that can fail
+      # before it (validation, lint, tests, build) runs above.
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          packages-dir: python/dist/
+
+      - name: Tag Python package
+        run: |
+          PY_TAG="python/v${VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$PY_TAG" -m "Python package release ${VERSION}"
+          git push origin "$PY_TAG"
+
+      # --latest=false keeps the Java release as the repository's "latest" release.
+      - name: Create GitHub release
+        run: |
+          gh release create "python/v${VERSION}" python/dist/* \
+            --title "Python package ${VERSION}" \
+            --notes-file "$NOTES_FILE" \
+            --latest=false
+          echo "Consumers can now run: pip install otto-config==${VERSION}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

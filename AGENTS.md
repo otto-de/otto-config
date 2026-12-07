@@ -35,9 +35,10 @@ When asked to add or change something in any one implementation:
 4. **Update the docs once per implementation where they differ**: the matching section of
    [README.md](README.md) (Java sections, `## Go`, `## Python`), [docs/](docs/), and the demos under `demo/`
    if the feature is user-facing.
-5. **Add one [CHANGELOG.md](CHANGELOG.md) entry** under the in-development version, tagged with every
-   affected implementation, e.g. `**[java][go][python]**` (or `**[core]**` for Java-only legacy tags). Pure
-   build/CI changes use `**[ci]**` / `**[build]**`.
+5. **Add a changelog entry per affected implementation**, each under that implementation's in-development
+   version: [CHANGELOG.md](CHANGELOG.md) for Java, [go/CHANGELOG.md](go/CHANGELOG.md) for Go and
+   [python/CHANGELOG.md](python/CHANGELOG.md) for Python. Describe the same change in each (idiomatically
+   worded). Pure build/CI changes use `**[ci]**` / `**[build]**` in the root [CHANGELOG.md](CHANGELOG.md).
 6. **Run each implementation's checks** (below) before finishing.
 
 If the change genuinely cannot or should not apply to every implementation (framework integrations such as
@@ -94,8 +95,10 @@ CI mirrors these commands: `.github/workflows/build-main.yml` has the `build`, `
 
 ## Conventions
 
-- **Versions move together.** `build.gradle` (`X.Y.Z-SNAPSHOT`), `python/pyproject.toml` (`X.Y.Z.dev0`) and the
-  Go tag (`go/vX.Y.Z`, created by the release workflow) share one version number. See
+- **Independent versions and releases.** Each implementation has its own version, changelog and release
+  workflow: Java `build.gradle` (`X.Y.Z-SNAPSHOT`, tag `vX.Y.Z`, `release-java.yml`), Go (tag `go/vX.Y.Z`,
+  `release-go.yml`) and Python `python/pyproject.toml` (`X.Y.Z.dev0`, tag `python/vX.Y.Z`,
+  `release-python.yml`). A release of one never touches the others, so their numbers may differ. See
   [PUBLISHING.md](PUBLISHING.md); never change release versions as part of a feature.
 - **Idiomatic, not literal.** Port behavior, not syntax: Go uses generics, interfaces and `init()` registration;
   Python uses protocols, dataclasses and keyword arguments; Java keeps its annotations and SPI. Do not
@@ -112,5 +115,5 @@ CI mirrors these commands: `.github/workflows/build-main.yml` has the `build`, `
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): local development and per-language build/test workflow
 - [docs/AWS_SETUP.md](docs/AWS_SETUP.md): AWS infrastructure and IAM (identical for all implementations)
 - [docs/ADVANCED.md](docs/ADVANCED.md): architecture, custom sources and providers
-- [PUBLISHING.md](PUBLISHING.md): releases (Maven Central, GitHub Packages, Go tag, PyPI)
+- [PUBLISHING.md](PUBLISHING.md): releases (Maven Central and GitHub Packages, Go tag, PyPI), one workflow each
 - [CONTRIBUTING.md](CONTRIBUTING.md): contribution process

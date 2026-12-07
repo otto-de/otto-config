@@ -1,21 +1,20 @@
-# Publishes a release to GitHub Packages and Maven Central using JReleaser.
+# Publishes the Java library to GitHub Packages and Maven Central using JReleaser.
+# The Go module is released separately by release-go.yml.
 #
 # HOW TO TRIGGER A RELEASE
 # -------------------------
 # 1. Update `otto_config_version` in build.gradle to a non-SNAPSHOT version.
-#    Update `version` in python/pyproject.toml to the same version (without the .dev0 suffix).
 # 2. Update CHANGELOG.md with a "## <version>" entry.
 # 3. Commit and push:
 #      git commit -am "chore: prepare release 0.2.0"
 #      git push
 # 4. Trigger this workflow, specifying the version:
-#      gh workflow run release.yml -f version=0.2.0
-#    Or use the GitHub Actions UI: Actions → Release → Run workflow.
+#      gh workflow run release-java.yml -f version=0.2.0
+#    Or use the GitHub Actions UI: Actions → Release Java → Run workflow.
 #
-# After a successful release, bump build.gradle (next -SNAPSHOT) and python/pyproject.toml
-# (next .dev0) and commit.
+# After a successful release, bump build.gradle to the next SNAPSHOT version and commit.
 
-name: Release
+name: Release Java
 
 on:
   workflow_dispatch:
@@ -82,7 +81,9 @@ jobs:
           fi
 
           # 2. Append the git commit log since the previous release tag.
+          #    Only Java release tags (vX.Y.Z); Go module tags (go/vX.Y.Z) are released separately.
           PREV_TAG=$(git tag --sort=-version:refname \
+            | grep -E '^v[0-9]' \
             | grep -v "^v\?${VERSION}$" \
             | head -1)
           if [ -n "$PREV_TAG" ]; then
@@ -91,6 +92,7 @@ jobs:
             git log "${PREV_TAG}..HEAD" \
               --pretty=format:"- %h %s" \
               --no-merges \
+              -- . ':(exclude)go' \
               >> build/release-notes.md
           fi
 
@@ -130,29 +132,6 @@ jobs:
           JRELEASER_MAVENCENTRAL_USERNAME: ${{ secrets.MAVENCENTRAL_USERNAME }}
           JRELEASER_MAVENCENTRAL_PASSWORD: ${{ secrets.MAVENCENTRAL_PASSWORD }}
 
-      # Go modules aren't published to Maven Central or GitHub Packages --
-      # there is no such registry for Go. A Go module is "published" simply
-      # by pushing a semver git tag, which consumers then fetch directly
-      # from GitHub via `go get` (transparently mirrored by proxy.golang.org
-      # / sum.golang.org). Because the Go module lives in the `go/`
-      # subdirectory, Go's multi-module-repo convention requires the tag to
-      # be prefixed with the subdirectory path, e.g. `go/v0.2.0` -- see
-      # https://go.dev/ref/mod#vcs-version. We reuse the exact same version
-      # number as the main Java release so both artifacts always move
-      # together under one release process.
-      - name: Tag Go module for this release
-        run: |
-          VERSION="${{ inputs.version }}"
-          GO_TAG="go/v${VERSION}"
-          git fetch --tags
-          if git rev-parse "$GO_TAG" >/dev/null 2>&1; then
-            echo "Tag $GO_TAG already exists, skipping."
-          else
-            git tag "$GO_TAG" "v${VERSION}"
-            git push origin "$GO_TAG"
-            echo "Pushed $GO_TAG -- consumers can now run: go get github.com/otto-de/otto-config/go@v${VERSION}"
-          fi
-
       - name: Upload JReleaser output on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -161,64 +140,3 @@ jobs:
           path: |
             build/jreleaser/output.properties
             build/jreleaser/trace.log
-
-  # The Python package is published to PyPI with an API token stored as the PYPI_API_TOKEN
-  # secret. It runs only after the Java release (and its `vX.Y.Z` tag) succeeded, and shares that
-  # version number. Setup: see PUBLISHING.md ("Python Package").
-  python:
-    name: Release Python package ${{ inputs.version }}
-    needs: release
-    runs-on: ubuntu-latest
-
-    permissions:
-      contents: write   # needed to attach the distributions to the GitHub release
-
-    defaults:
-      run:
-        working-directory: python
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-          cache-dependency-glob: python/uv.lock
-
-      - name: Validate version matches python/pyproject.toml
-        run: |
-          DECLARED=$(grep -m1 '^version = ' pyproject.toml | grep -o '"[^"]*"' | tr -d '"')
-          if [ "$DECLARED" != "${{ inputs.version }}" ]; then
-            echo "ERROR: Input version '${{ inputs.version }}' does not match python/pyproject.toml version '$DECLARED'."
-            echo "Update python/pyproject.toml first (remove the .dev0 suffix), commit, then re-run this workflow."
-            exit 1
-          fi
-          echo "Version check passed: $DECLARED"
-
-      - name: Install dependencies
-        run: uv sync --python 3.13
-
-      - name: Ruff lint
-        run: uv run ruff check .
-
-      - name: mypy
-        run: uv run mypy
-
-      - name: Run tests
-        run: uv run pytest
-
-      - name: Build sdist and wheel
-        run: uv build
-
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          password: ${{ secrets.PYPI_API_TOKEN }}
-          packages-dir: python/dist/
-
-      - name: Attach distributions to the GitHub release
-        run: gh release upload "v${{ inputs.version }}" dist/* --clobber
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

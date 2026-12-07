@@ -7,6 +7,9 @@ otto-config is released via [JReleaser](https://jreleaser.org/), which uploads t
 
 The release also creates a Git tag and a GitHub Release automatically.
 
+This document covers the Java library. The Go module and the Python package are released separately, each
+with its own workflow and version — see [Go Module](#go-module) and [Python Package](#python-package).
+
 ## Release Process (Recommended)
 
 ### 1. Prepare the release
@@ -36,12 +39,12 @@ git push
 ### 2. Trigger the Release workflow
 
 ```bash
-gh workflow run release.yml -f version=0.2.0
+gh workflow run release-java.yml -f version=0.2.0
 ```
 
-Or via the GitHub UI: **Actions → Release → Run workflow**, and enter the version.
+Or via the GitHub UI: **Actions → Release Java → Run workflow**, and enter the version.
 
-The [`.github/workflows/release.yml`](.github/workflows/release.yml) workflow will:
+The [`.github/workflows/release-java.yml`](.github/workflows/release-java.yml) workflow will:
 
 1. Validate that the input `version` matches `otto_config_version` in `build.gradle`
 2. Build release notes from the matching `## <version>` section of `CHANGELOG.md`
@@ -137,8 +140,9 @@ The failed run's `build/jreleaser/trace.log` is uploaded as a workflow artifact 
 
 ## Go Module
 
-The Go module in [go/](go/) is released as part of the exact same `release.yml` workflow and version
-number as the Java library — there's no separate Go release process to trigger.
+The Go module in [go/](go/) has its **own release process and version number**, independent of the Java
+library. A Java release never touches Go tags, and a Go release never touches Java artifacts, so
+changing only Java (or only Go) code doesn't force a release of the other.
 
 Go modules aren't published to Maven Central or GitHub Packages; neither concept exists for Go.
 Instead, a Go module is "published" simply by pushing a semver git tag, which consumers then fetch
@@ -148,9 +152,36 @@ directly from GitHub via `go get` (transparently mirrored and checksummed by `pr
 Because the Go module lives in the `go/` subdirectory rather than the repository root, Go's
 multi-module-repo convention (see [go.dev/ref/mod#vcs-version](https://go.dev/ref/mod#vcs-version))
 requires its version tags to be prefixed with the subdirectory path: `go/vX.Y.Z`, rather than the bare
-`vX.Y.Z` tag JReleaser creates for the Java release. The release workflow handles this automatically:
-after `jreleaserFullRelease` creates the `vX.Y.Z` tag, a follow-up step tags the *same commit* as
-`go/vX.Y.Z` and pushes it.
+`vX.Y.Z` tags used for the Java release.
+
+### 1. Prepare the release
+
+Add a `## <version>` section to [go/CHANGELOG.md](go/CHANGELOG.md), then commit and push to `main`:
+
+```bash
+git add go/CHANGELOG.md
+git commit -m "chore(go): prepare Go release 0.2.0"
+git push
+```
+
+There is no version file to bump — the version is the tag.
+
+### 2. Trigger the Release Go workflow
+
+```bash
+gh workflow run release-go.yml -f version=0.2.0
+```
+
+Or via the GitHub UI: **Actions → Release Go → Run workflow**.
+
+The [`.github/workflows/release-go.yml`](.github/workflows/release-go.yml) workflow will:
+
+1. Validate that `version` is `X.Y.Z` and that the tag `go/vX.Y.Z` doesn't already exist
+2. Build release notes from the matching `## <version>` section of `go/CHANGELOG.md`, plus the commits
+   that touched `go/` since the previous `go/v*` tag
+3. Run `gofmt`, `go vet`, `go build` and `go test` in `go/`
+4. Create and push the annotated tag `go/vX.Y.Z`
+5. Create a GitHub Release for that tag (not marked as "latest", so the Java release stays the latest)
 
 After a release, consumers can immediately run:
 
@@ -161,22 +192,64 @@ go get github.com/otto-de/otto-config/go@v0.2.0
 (It may take a few minutes for a brand-new tag to be indexed by `proxy.golang.org`; `go get` falls
 back to fetching directly from GitHub in the meantime.)
 
+### Retrying a failed Go release
+
+Go module versions are immutable once fetched through `proxy.golang.org`. If the workflow failed
+**before** the "Tag Go module" step, just fix the issue and re-run. If the tag was pushed but a later step
+failed, create the GitHub Release manually (`gh release create go/vX.Y.Z --latest=false ...`). If the tag
+itself is bad, don't delete and re-push it — release the next patch version.
+
 ## Python Package
 
-The Python package in [python/](python/) is released by the same `release.yml` workflow and shares
-the Java version number. After the Java release (and its `vX.Y.Z` tag) succeeded, a follow-up `python`
-job validates, tests and builds the package, publishes it to [PyPI](https://pypi.org/project/otto-config/)
-and attaches the sdist and wheel to the GitHub release.
+The Python package in [python/](python/) has its **own release process and version number**, independent of
+the Java library and the Go module. A Java or Go release never touches PyPI or Python tags, and a Python
+release never touches Java artifacts or Go tags.
 
-**Before releasing**, set `version` in [python/pyproject.toml](python/pyproject.toml) to the release
-version without the `.dev0` suffix (e.g. `0.2.0`, not `0.2.0.dev0`), next to the `build.gradle` change;
-the job fails if the two do not match the `version` input. **After releasing**, bump it to the next
-development version (e.g. `0.3.0.dev0`) together with the `-SNAPSHOT` bump. Run `uv lock` in `python/`
-afterwards so `uv.lock` stays in sync.
+The package is published to [PyPI](https://pypi.org/project/otto-config/) as `otto-config`. Like the Go
+module, it lives in a subdirectory, so its git tags are prefixed: `python/vX.Y.Z`.
+
+### 1. Prepare the release
+
+Set `version` in [python/pyproject.toml](python/pyproject.toml) to the release version without the
+`.dev0` suffix (e.g. `0.2.0`, not `0.2.0.dev0`), refresh the lock file, and add a `## <version>` section to
+[python/CHANGELOG.md](python/CHANGELOG.md). Then commit and push to `main`:
+
+```bash
+cd python && uv lock && cd ..
+git add python/pyproject.toml python/uv.lock python/CHANGELOG.md
+git commit -m "chore(python): prepare Python release 0.2.0"
+git push
+```
+
+### 2. Trigger the Release Python workflow
+
+```bash
+gh workflow run release-python.yml -f version=0.2.0
+```
+
+Or via the GitHub UI: **Actions → Release Python → Run workflow**.
+
+The [`.github/workflows/release-python.yml`](.github/workflows/release-python.yml) workflow will:
+
+1. Validate that `version` is `X.Y.Z`, that the tag `python/vX.Y.Z` doesn't already exist, and that it
+   matches `version` in `python/pyproject.toml`
+2. Build release notes from the matching `## <version>` section of `python/CHANGELOG.md`, plus the commits
+   that touched `python/` since the previous `python/v*` tag
+3. Run `ruff check`, `ruff format --check`, `mypy` and `pytest` (on Python 3.13 and on the minimum, 3.11),
+   then build the sdist and wheel
+4. Publish them to PyPI using the `PYPI_API_TOKEN` secret
+5. Create and push the annotated tag `python/vX.Y.Z`
+6. Create a GitHub Release for that tag with the distributions attached (not marked as "latest", so the
+   Java release stays the latest)
+
+### 3. Bump to the next development version
+
+After a successful release, set `version` in `python/pyproject.toml` to the next development version
+(e.g. `0.3.0.dev0`), run `uv lock` in `python/`, and commit.
 
 ### One-time PyPI setup (API token)
 
-The job authenticates to PyPI with an API token stored as the `PYPI_API_TOKEN` secret.
+The workflow authenticates to PyPI with an API token stored as the `PYPI_API_TOKEN` secret.
 
 1. Create a PyPI account at <https://pypi.org/account/register/> and enable 2FA (required).
 2. Create a token at <https://pypi.org/manage/account/token/>. The first time, the project `otto-config`
@@ -189,8 +262,19 @@ The job authenticates to PyPI with an API token stored as the `PYPI_API_TOKEN` s
 Prefer a token owned by a shared or team PyPI account, and add a second owner to the project, so
 publishing does not depend on one person.
 
-PyPI releases are **immutable** like Maven Central: a published version cannot be overwritten. If a
-release is bad, bump to the next patch version and release again.
+### Retrying a failed Python release
+
+PyPI versions are **immutable**: a published version cannot be overwritten, even after deleting it. If the
+workflow failed **before** the "Publish to PyPI" step (validation, lint, tests, build), just fix the issue and
+re-run. If the package was published but a later step failed, do not re-run the workflow (it would fail on
+the existing PyPI version); instead create the tag and release manually:
+
+```bash
+git tag -a python/v0.2.0 -m "Python package release 0.2.0" <commit> && git push origin python/v0.2.0
+gh release create python/v0.2.0 python/dist/* --latest=false --title "Python package 0.2.0" --notes-file <notes>
+```
+
+If the published release itself is bad, release the next patch version.
 
 ### Local testing
 
