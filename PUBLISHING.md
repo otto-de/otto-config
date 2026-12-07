@@ -7,6 +7,8 @@ otto-config is released via [JReleaser](https://jreleaser.org/), which uploads t
 
 The release also creates a Git tag and a GitHub Release automatically.
 
+This document covers the Java library. The Go module is released separately — see [Go Module](#go-module).
+
 ## Release Process (Recommended)
 
 ### 1. Prepare the release
@@ -36,12 +38,12 @@ git push
 ### 2. Trigger the Release workflow
 
 ```bash
-gh workflow run release.yml -f version=0.2.0
+gh workflow run release-java.yml -f version=0.2.0
 ```
 
-Or via the GitHub UI: **Actions → Release → Run workflow**, and enter the version.
+Or via the GitHub UI: **Actions → Release Java → Run workflow**, and enter the version.
 
-The [`.github/workflows/release.yml`](.github/workflows/release.yml) workflow will:
+The [`.github/workflows/release-java.yml`](.github/workflows/release-java.yml) workflow will:
 
 1. Validate that the input `version` matches `otto_config_version` in `build.gradle`
 2. Build release notes from the matching `## <version>` section of `CHANGELOG.md`
@@ -137,8 +139,9 @@ The failed run's `build/jreleaser/trace.log` is uploaded as a workflow artifact 
 
 ## Go Module
 
-The Go module in [go/](go/) is released as part of the exact same `release.yml` workflow and version
-number as the Java library — there's no separate Go release process to trigger.
+The Go module in [go/](go/) has its **own release process and version number**, independent of the Java
+library. A Java release never touches Go tags, and a Go release never touches Java artifacts, so
+changing only Java (or only Go) code doesn't force a release of the other.
 
 Go modules aren't published to Maven Central or GitHub Packages; neither concept exists for Go.
 Instead, a Go module is "published" simply by pushing a semver git tag, which consumers then fetch
@@ -148,9 +151,36 @@ directly from GitHub via `go get` (transparently mirrored and checksummed by `pr
 Because the Go module lives in the `go/` subdirectory rather than the repository root, Go's
 multi-module-repo convention (see [go.dev/ref/mod#vcs-version](https://go.dev/ref/mod#vcs-version))
 requires its version tags to be prefixed with the subdirectory path: `go/vX.Y.Z`, rather than the bare
-`vX.Y.Z` tag JReleaser creates for the Java release. The release workflow handles this automatically:
-after `jreleaserFullRelease` creates the `vX.Y.Z` tag, a follow-up step tags the *same commit* as
-`go/vX.Y.Z` and pushes it.
+`vX.Y.Z` tags used for the Java release.
+
+### 1. Prepare the release
+
+Add a `## <version>` section to [go/CHANGELOG.md](go/CHANGELOG.md), then commit and push to `main`:
+
+```bash
+git add go/CHANGELOG.md
+git commit -m "chore(go): prepare Go release 0.2.0"
+git push
+```
+
+There is no version file to bump — the version is the tag.
+
+### 2. Trigger the Release Go workflow
+
+```bash
+gh workflow run release-go.yml -f version=0.2.0
+```
+
+Or via the GitHub UI: **Actions → Release Go → Run workflow**.
+
+The [`.github/workflows/release-go.yml`](.github/workflows/release-go.yml) workflow will:
+
+1. Validate that `version` is `X.Y.Z` and that the tag `go/vX.Y.Z` doesn't already exist
+2. Build release notes from the matching `## <version>` section of `go/CHANGELOG.md`, plus the commits
+   that touched `go/` since the previous `go/v*` tag
+3. Run `gofmt`, `go vet`, `go build` and `go test` in `go/`
+4. Create and push the annotated tag `go/vX.Y.Z`
+5. Create a GitHub Release for that tag (not marked as "latest", so the Java release stays the latest)
 
 After a release, consumers can immediately run:
 
@@ -160,6 +190,13 @@ go get github.com/otto-de/otto-config/go@v0.2.0
 
 (It may take a few minutes for a brand-new tag to be indexed by `proxy.golang.org`; `go get` falls
 back to fetching directly from GitHub in the meantime.)
+
+### Retrying a failed Go release
+
+Go module versions are immutable once fetched through `proxy.golang.org`. If the workflow failed
+**before** the "Tag Go module" step, just fix the issue and re-run. If the tag was pushed but a later step
+failed, create the GitHub Release manually (`gh release create go/vX.Y.Z --latest=false ...`). If the tag
+itself is bad, don't delete and re-push it — release the next patch version.
 
 ## Consuming the Published Artifact
 

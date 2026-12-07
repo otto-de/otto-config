@@ -1,9 +1,8 @@
 # Release Notes
 
 ## 0.1.17
-* **[go]**: Add a native Go module ([go/](go/)) porting the library to Go with full feature parity: all six configuration sources (AWS AppConfig, Secrets Manager, Parameter Store, S3 toggles, Hashicorp Vault, local files), event-driven refresh via SQS/EventBridge, a REST configuration endpoint (plain `net/http` and gin integrations), and struct-tag based property binding (`bind` package) as the idiomatic Go equivalent of Java's `@PropertyValue`. See the [Go section](README.md#go) of the README for full Go documentation and usage examples.
-* **[go]**: Add runnable Go examples and demos, all under `go/examples/`: a zero-dependency `quickstart`, a full AWS/Vault-backed `direct` demonstrating direct in-process usage without HTTP/gin, and `plain` / `gin` REST-endpoint demo servers.
-* **[ci]**: Add a dedicated `go` job (gofmt, vet, build, test) to the `build-main.yml` workflow, and extend the release workflow to tag the Go module `go/vX.Y.Z` alongside each Java release. Go modules aren't published to Maven Central or GitHub Packages; they're consumed directly via `go get` (see [PUBLISHING.md](PUBLISHING.md#go-module)).
+* **[go]**: Add a native Go module ([go/](go/)) porting the library to Go with full feature parity. The Go module is versioned and released independently of the Java library; its release notes are in [go/CHANGELOG.md](go/CHANGELOG.md). See the [Go section](README.md#go) of the README.
+* **[ci]**: Add a dedicated `go` job (gofmt, vet, build, test) to the `build-main.yml` workflow, and a separate `release-go.yml` workflow that releases the Go module (tag `go/vX.Y.Z`) independently of the Java release. Java releases no longer tag the Go module (see [PUBLISHING.md](PUBLISHING.md#go-module)).
 * **[ci]**: Extend the `e2e` test harness (`DemoE2ETest`) to also build and launch the `go/examples/plain` binary against the shared docker-compose (moto/vault) stack, asserting the same fixture `/config` payload as the Spring, Helidon, and plain Java demos.
 
 ## 0.1.16

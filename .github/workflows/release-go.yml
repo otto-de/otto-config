@@ -1,0 +1,136 @@
+# Releases the Go module in `go/` independently of the Java library.
+#
+# Go modules aren't published to a registry: a module is "published" by pushing
+# a semver git tag, which consumers fetch via `go get` (mirrored by
+# proxy.golang.org / sum.golang.org). Because the module lives in the `go/`
+# subdirectory, the tag must be prefixed with the subdirectory path, e.g.
+# `go/v0.2.0` -- see https://go.dev/ref/mod#vcs-version.
+#
+# HOW TO TRIGGER A GO RELEASE
+# ---------------------------
+# 1. Add a "## <version>" entry to go/CHANGELOG.md.
+# 2. Commit and push to main.
+# 3. Trigger this workflow, specifying the version:
+#      gh workflow run release-go.yml -f version=0.2.0
+#    Or use the GitHub Actions UI: Actions -> Release Go -> Run workflow.
+#
+# The Go version number is independent of the Java version (build.gradle).
+# The Java release (release-java.yml) never touches Go tags.
+
+name: Release Go
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Go module release version, X.Y.Z without 'v' prefix (tag becomes go/vX.Y.Z)"
+        required: true
+        type: string
+
+concurrency:
+  group: release-go
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release go/v${{ inputs.version }}
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write   # needed to push the go/vX.Y.Z tag and create the GitHub release
+
+    env:
+      VERSION: ${{ inputs.version }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # need full history and tags
+
+      - name: Validate version
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: Version '$VERSION' must be X.Y.Z (no 'v' prefix, no suffix)."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/go/v${VERSION}" >/dev/null; then
+            echo "ERROR: Tag go/v${VERSION} already exists. Go module versions are immutable; bump the version."
+            exit 1
+          fi
+
+      - name: Build release notes from go/CHANGELOG.md and git history
+        run: |
+          mkdir -p "$RUNNER_TEMP"
+          NOTES="$RUNNER_TEMP/go-release-notes.md"
+
+          # Everything between "## <version>" and the next "## " heading.
+          awk -v header="## ${VERSION}" '
+            $0 == header { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' go/CHANGELOG.md | sed '/^[[:space:]]*$/d' > "$NOTES"
+          if [ ! -s "$NOTES" ]; then
+            echo "ERROR: No changelog entry found for version '${VERSION}' in go/CHANGELOG.md."
+            echo "Add a '## ${VERSION}' section to go/CHANGELOG.md before releasing."
+            exit 1
+          fi
+
+          # Append the commits that touched go/ since the previous Go release.
+          PREV_TAG=$(git tag --list 'go/v*' --sort=-version:refname | head -1)
+          if [ -n "$PREV_TAG" ]; then
+            echo "" >> "$NOTES"
+            echo "## Commits since ${PREV_TAG}" >> "$NOTES"
+            git log "${PREV_TAG}..HEAD" --pretty=format:"- %h %s" --no-merges -- go/ >> "$NOTES"
+          fi
+
+          echo "--- go-release-notes.md ---"
+          cat "$NOTES"
+          echo "NOTES_FILE=$NOTES" >> "$GITHUB_ENV"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+
+      - name: Verify gofmt formatting
+        working-directory: go
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "The following files are not gofmt-formatted:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        working-directory: go
+        run: go vet ./...
+
+      - name: Build
+        working-directory: go
+        run: go build ./...
+
+      - name: Test
+        working-directory: go
+        run: go test ./...
+
+      - name: Tag Go module
+        run: |
+          GO_TAG="go/v${VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$GO_TAG" -m "Go module release ${VERSION}"
+          git push origin "$GO_TAG"
+
+      # --latest=false keeps the Java release as the repository's "latest" release.
+      - name: Create GitHub release
+        run: |
+          gh release create "go/v${VERSION}" \
+            --title "Go module ${VERSION}" \
+            --notes-file "$NOTES_FILE" \
+            --latest=false
+          echo "Consumers can now run: go get github.com/otto-de/otto-config/go@v${VERSION}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

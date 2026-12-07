@@ -75,15 +75,17 @@ Run them locally with:
 
 ## Release Process
 
-Releases are automated via GitHub Actions using [JReleaser](https://jreleaser.org/). The workflow publishes to Maven Central and GitHub Packages, creates the git tag, and drafts the GitHub Release.
+Java releases are automated via GitHub Actions using [JReleaser](https://jreleaser.org/). The workflow publishes to Maven Central and GitHub Packages, creates the git tag, and drafts the GitHub Release.
 
 **Quick steps:**
 
 1. Update `otto_config_version` in `build.gradle` (drop the `-SNAPSHOT` suffix)
 2. Add a `## <version>` section in `CHANGELOG.md` describing the changes
 3. Commit and push
-4. Trigger the workflow: `gh workflow run release.yml -f version=<version>` (or via the Actions UI)
+4. Trigger the workflow: `gh workflow run release-java.yml -f version=<version>` (or via the Actions UI)
 5. After success, bump `build.gradle` back to the next `X.Y.Z-SNAPSHOT`
+
+The Go module in `go/` is released separately and independently (own version, own changelog in `go/CHANGELOG.md`): add a `## <version>` section there and run `gh workflow run release-go.yml -f version=<version>`.
 
 See **[PUBLISHING.md](PUBLISHING.md)** for full details, credential requirements, and how to retry failed releases.
 

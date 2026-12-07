@@ -1,4 +1,5 @@
-# Publishes a release to GitHub Packages and Maven Central using JReleaser.
+# Publishes the Java library to GitHub Packages and Maven Central using JReleaser.
+# The Go module is released separately by release-go.yml.
 #
 # HOW TO TRIGGER A RELEASE
 # -------------------------
@@ -8,12 +9,12 @@
 #      git commit -am "chore: prepare release 0.2.0"
 #      git push
 # 4. Trigger this workflow, specifying the version:
-#      gh workflow run release.yml -f version=0.2.0
-#    Or use the GitHub Actions UI: Actions → Release → Run workflow.
+#      gh workflow run release-java.yml -f version=0.2.0
+#    Or use the GitHub Actions UI: Actions → Release Java → Run workflow.
 #
 # After a successful release, bump build.gradle to the next SNAPSHOT version and commit.
 
-name: Release
+name: Release Java
 
 on:
   workflow_dispatch:
@@ -80,7 +81,9 @@ jobs:
           fi
 
           # 2. Append the git commit log since the previous release tag.
+          #    Only Java release tags (vX.Y.Z); Go module tags (go/vX.Y.Z) are released separately.
           PREV_TAG=$(git tag --sort=-version:refname \
+            | grep -E '^v[0-9]' \
             | grep -v "^v\?${VERSION}$" \
             | head -1)
           if [ -n "$PREV_TAG" ]; then
@@ -89,6 +92,7 @@ jobs:
             git log "${PREV_TAG}..HEAD" \
               --pretty=format:"- %h %s" \
               --no-merges \
+              -- . ':(exclude)go' \
               >> build/release-notes.md
           fi
 
@@ -127,29 +131,6 @@ jobs:
           JRELEASER_GPG_SECRET_KEY: ${{ secrets.GPG_SECRET_KEY }}
           JRELEASER_MAVENCENTRAL_USERNAME: ${{ secrets.MAVENCENTRAL_USERNAME }}
           JRELEASER_MAVENCENTRAL_PASSWORD: ${{ secrets.MAVENCENTRAL_PASSWORD }}
-
-      # Go modules aren't published to Maven Central or GitHub Packages --
-      # there is no such registry for Go. A Go module is "published" simply
-      # by pushing a semver git tag, which consumers then fetch directly
-      # from GitHub via `go get` (transparently mirrored by proxy.golang.org
-      # / sum.golang.org). Because the Go module lives in the `go/`
-      # subdirectory, Go's multi-module-repo convention requires the tag to
-      # be prefixed with the subdirectory path, e.g. `go/v0.2.0` -- see
-      # https://go.dev/ref/mod#vcs-version. We reuse the exact same version
-      # number as the main Java release so both artifacts always move
-      # together under one release process.
-      - name: Tag Go module for this release
-        run: |
-          VERSION="${{ inputs.version }}"
-          GO_TAG="go/v${VERSION}"
-          git fetch --tags
-          if git rev-parse "$GO_TAG" >/dev/null 2>&1; then
-            echo "Tag $GO_TAG already exists, skipping."
-          else
-            git tag "$GO_TAG" "v${VERSION}"
-            git push origin "$GO_TAG"
-            echo "Pushed $GO_TAG -- consumers can now run: go get github.com/otto-de/otto-config/go@v${VERSION}"
-          fi
 
       - name: Upload JReleaser output on failure
         if: failure()

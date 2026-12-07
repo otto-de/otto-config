@@ -181,7 +181,8 @@ same six configuration sources, event-driven refresh, and a REST endpoint -- plu
 additions like struct-tag binding.
 
 > The module lives in the `go/` subdirectory of this repository, so its releases are tagged
-> `go/vX.Y.Z` rather than a bare `vX.Y.Z` (see [PUBLISHING.md](PUBLISHING.md#go-module) for why).
+> `go/vX.Y.Z` rather than a bare `vX.Y.Z`, and are versioned independently of the Java library
+> (see [PUBLISHING.md](PUBLISHING.md#go-module)).
 
 ### Add the dependency
 

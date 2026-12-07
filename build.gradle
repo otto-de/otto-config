@@ -185,7 +185,7 @@ jreleaser {
             }
             changelog {
                 // Use the pre-extracted section from CHANGELOG.md as the GitHub release body.
-                // Written by the "Build release notes" step in release.yml.
+                // Written by the "Build release notes" step in release-java.yml.
                 // When running locally this file won't exist, so JReleaser falls back
                 // to its own commit-log based changelog automatically.
                 external = 'build/release-notes.md'
