@@ -23,27 +23,40 @@ dependencies {
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 }
 
-// The E2E test launches each demo (spring/helidon/java/go) as a subprocess.
+// The E2E test launches each demo (spring/helidon/java/go/python) as a subprocess.
 // Real env vars are required by the AWS SDK for endpoint URL overrides,
 // which System.setProperty cannot fake. Build the artifacts and expose
 // their paths via system properties.
 
 def goModuleDir = rootProject.file('demo/go')
-def goDemoBinary = layout.buildDirectory.file('go-demo/app-library-demo').get().asFile
+def goDemoBinary = layout.buildDirectory.file('go-demo/gin-demo').get().asFile
 
-tasks.register('buildGoAppLibraryDemo', Exec) {
+tasks.register('buildGoGinDemo', Exec) {
     inputs.dir(goModuleDir)
     outputs.file(goDemoBinary)
     workingDir goModuleDir
     doFirst { goDemoBinary.parentFile.mkdirs() }
-    commandLine 'go', 'build', '-o', goDemoBinary.absolutePath, './app-library'
+    commandLine 'go', 'build', '-o', goDemoBinary.absolutePath, './gin-framework'
+}
+
+// The Python demo runs from its own uv-managed virtual environment.
+def pythonDemoDir = rootProject.file('demo/python')
+
+tasks.register('syncPythonDemo', Exec) {
+    inputs.file(new File(pythonDemoDir, 'pyproject.toml'))
+    inputs.file(new File(pythonDemoDir, 'uv.lock'))
+    inputs.dir(rootProject.file('python/src'))
+    outputs.dir(new File(pythonDemoDir, '.venv'))
+    workingDir pythonDemoDir
+    commandLine 'uv', 'sync', '--locked'
 }
 
 tasks.named('test') {
     dependsOn(':demo:spring:bootJar')
     dependsOn(':demo:helidon:installDist')
     dependsOn(':demo:java:installDist')
-    dependsOn('buildGoAppLibraryDemo')
+    dependsOn('buildGoGinDemo')
+    dependsOn('syncPythonDemo')
     doFirst {
         def bootJar = project(':demo:spring').tasks.named('bootJar').get().archiveFile.get().asFile
         systemProperty 'e2e.spring.jar', bootJar.absolutePath
@@ -57,6 +70,7 @@ tasks.named('test') {
         systemProperty 'e2e.java.install.dir', javaInstall.absolutePath
 
         systemProperty 'e2e.go.binary', goDemoBinary.absolutePath
+        systemProperty 'e2e.python.demo.dir', pythonDemoDir.absolutePath
     }
 }
 

@@ -174,14 +174,20 @@ the job fails if the two do not match the `version` input. **After releasing**, 
 development version (e.g. `0.3.0.dev0`) together with the `-SNAPSHOT` bump. Run `uv lock` in `python/`
 afterwards so `uv.lock` stays in sync.
 
-### One-time PyPI setup (Trusted Publishing)
+### One-time PyPI setup (API token)
 
-No API token is stored; the job authenticates to PyPI with GitHub's OIDC identity.
+The job authenticates to PyPI with an API token stored as the `PYPI_API_TOKEN` secret.
 
-1. On PyPI, create the `otto-config` project (or a *pending publisher* for it) and add a trusted
-   publisher with: owner `otto-de`, repository `otto-config`, workflow `release.yml`, environment `pypi`.
-2. In the GitHub repository settings, create an environment named `pypi` (optionally with required
-   reviewers as a manual approval gate).
+1. Create a PyPI account at <https://pypi.org/account/register/> and enable 2FA (required).
+2. Create a token at <https://pypi.org/manage/account/token/>. The first time, the project `otto-config`
+   does not exist yet, so choose scope **Entire account**.
+3. Store it as the `PYPI_API_TOKEN` secret (value starting with `pypi-`) in the `otto-de/otto-config`
+   repository (*Settings → Secrets and variables → Actions*) or as an organization secret.
+4. After the first successful release, create a new token scoped to the `otto-config` project only,
+   replace the secret with it, and delete the account-wide token.
+
+Prefer a token owned by a shared or team PyPI account, and add a second owner to the project, so
+publishing does not depend on one person.
 
 PyPI releases are **immutable** like Maven Central: a published version cannot be overwritten. If a
 release is bad, bump to the next patch version and release again.

@@ -29,8 +29,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 /**
- * End-to-end tests for all four otto-config demos (Spring, Helidon, plain
- * Java, and plain Go).
+ * End-to-end tests for all five otto-config demos (Spring, Helidon, plain
+ * Java, plain Go, and Python/FastAPI).
  *
  * The docker-compose stack under {@code demo/local/} (moto + vault +
  * appconfigdata-stub) is started once per test class. Each {@code @Test}
@@ -142,6 +142,25 @@ class DemoE2ETest {
 
         List<String> cmd = List.of(binary.toAbsolutePath().toString());
         runAgainstDemo("go", cmd, env, port);
+    }
+
+    @Test
+    void pythonDemoConfigEndpointReturnsSeededValues() throws Exception {
+        Path demoDir = Paths.get(requireSystemProperty("e2e.python.demo.dir"));
+        Path python = demoDir.resolve(".venv/bin/python");
+        if (!Files.isExecutable(python)) {
+            throw new IllegalStateException("Python demo virtualenv not found at " + python
+                    + " (run `uv sync` in demo/python)");
+        }
+        int port = pickFreePort();
+
+        Map<String, String> env = new LinkedHashMap<>(envFromFile);
+        env.put("SERVER_PORT", Integer.toString(port));
+        env.put("OTTO_CONFIG_PROFILE", "moto");
+
+        List<String> cmd = List.of(python.toAbsolutePath().toString(),
+                demoDir.resolve("fastapi_framework.py").toAbsolutePath().toString());
+        runAgainstDemo("python", cmd, env, port);
     }
 
     // ------------------------------------------------------------------

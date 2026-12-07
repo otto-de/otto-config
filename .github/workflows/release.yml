@@ -162,18 +162,16 @@ jobs:
             build/jreleaser/output.properties
             build/jreleaser/trace.log
 
-  # The Python package is published to PyPI via Trusted Publishing (OIDC), so no API token is
-  # stored in GitHub. It runs only after the Java release (and its `vX.Y.Z` tag) succeeded, and
-  # shares that version number. Setup: see PUBLISHING.md ("Python Package").
+  # The Python package is published to PyPI with an API token stored as the PYPI_API_TOKEN
+  # secret. It runs only after the Java release (and its `vX.Y.Z` tag) succeeded, and shares that
+  # version number. Setup: see PUBLISHING.md ("Python Package").
   python:
     name: Release Python package ${{ inputs.version }}
     needs: release
     runs-on: ubuntu-latest
-    environment: pypi
 
     permissions:
       contents: write   # needed to attach the distributions to the GitHub release
-      id-token: write   # needed for PyPI Trusted Publishing
 
     defaults:
       run:
@@ -217,6 +215,7 @@ jobs:
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
           packages-dir: python/dist/
 
       - name: Attach distributions to the GitHub release

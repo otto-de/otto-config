@@ -43,10 +43,10 @@ jobs:
             build/reports/**
 
   e2e:
-    name: E2E (Spring / Helidon / Java / Go demos)
+    name: E2E (Spring / Helidon / Java / Go / Python demos)
     runs-on: ubuntu-latest
     # Docker is preinstalled on ubuntu-latest runners.
-    needs: [build, go]
+    needs: [build, go, python]
 
     steps:
       - name: Checkout code
@@ -64,6 +64,12 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: demo/python/uv.lock
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew

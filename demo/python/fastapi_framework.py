@@ -14,8 +14,8 @@ Or run fully offline against ``properties.json``::
 
     OTTO_CONFIG_PROFILE=local uv run python fastapi_framework.py
 
-Then try ``curl localhost:8080/configs``, ``/configs/myKey1``, ``/otto-config/configs`` and
-``/demo-config``.
+Then try ``curl localhost:8080/configs``, ``/configs/myKey1``, ``/otto-config/configs``,
+``/config`` (the fixture payload checked by the e2e tests) and ``/demo-config``.
 """
 
 from __future__ import annotations
@@ -28,11 +28,11 @@ from typing import Any
 
 import uvicorn
 from fastapi import FastAPI
-from otto_config import scheduler
+from otto_config import ConfigurationProvider, scheduler
 from otto_config.bind import register
 from otto_config.integrations.fastapi import create_router, enabled
 
-from demo_common import DemoConfig, configure_logging, create_context, env_or
+from demo_common import DemoConfig, config_payload, configure_logging, create_context, env_or
 
 logger = logging.getLogger("demo.fastapi")
 
@@ -42,6 +42,7 @@ def create_app() -> FastAPI:
 
     config = DemoConfig()
     register(ctx, "demo-config", config)
+    provider = ConfigurationProvider(ctx)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -56,6 +57,10 @@ def create_app() -> FastAPI:
 
     if enabled(ctx):
         app.include_router(create_router(ctx))
+
+    @app.get("/config")
+    def config_values() -> dict[str, object]:
+        return config_payload(provider)
 
     @app.get("/demo-config")
     def demo_config() -> dict[str, Any]:

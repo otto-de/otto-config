@@ -8,6 +8,7 @@ version = "0.1.17.dev0"
 description = "Dynamic, centralized configuration management using AWS AppConfig, Secrets Manager, Parameter Store and Hashicorp Vault."
 readme = "README.md"
 license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "OTTO" }]
 keywords = ["configuration", "aws", "appconfig", "vault", "feature-toggles"]
@@ -47,7 +48,7 @@ dev = [
 packages = ["src/otto_config"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/otto_config", "README.md", "pyproject.toml"]
+include = ["src/otto_config", "README.md", "LICENSE", "pyproject.toml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

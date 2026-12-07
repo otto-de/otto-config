@@ -6,7 +6,7 @@ import logging
 import os
 from dataclasses import dataclass
 
-from otto_config import Cache, Context
+from otto_config import Cache, ConfigurationProvider, Context, get_value_as_bool
 from otto_config.bind import config_field
 
 SERVICE_NAME = "otto-config"
@@ -68,3 +68,17 @@ def create_context(*, notifications: bool, endpoint: bool) -> Context:
 
 def configure_logging() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+
+def config_payload(provider: ConfigurationProvider) -> dict[str, object]:
+    """The fixture values every demo serves under ``GET /config`` (asserted by the e2e tests)."""
+    return {
+        "myKey1": provider.get_value("myKey1"),
+        "myKey2": provider.get_value("myKey2"),
+        "logging.enabled": provider.get_value("logging.enabled"),
+        "logging_enabled": get_value_as_bool(provider, "logging_enabled", False),
+        "s3_toggle1": get_value_as_bool(provider, "s3_toggle1", False),
+        "s3_toggle2": get_value_as_bool(provider, "s3_toggle2", False),
+        "some_secret": provider.get_value("some_secret"),
+        "some_ssm_value": provider.get_value("some_ssm_value"),
+    }

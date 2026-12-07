@@ -92,6 +92,9 @@ func main() {
 		defer s.Stop()
 	}
 
+	// The fixture payload the e2e tests assert on, served under /config by every demo.
+	provider := ottoconfig.NewConfigurationProvider(ctx)
+
 	router := gin.Default()
 
 	if ginconfig.Enabled(ctx) {
@@ -99,6 +102,25 @@ func main() {
 			log.Fatalf("failed to register configuration endpoint: %v", err)
 		}
 	}
+
+	router.GET("/config", func(c *gin.Context) {
+		value := func(key string) any {
+			if v, ok := provider.GetValue(key); ok {
+				return v
+			}
+			return nil
+		}
+		c.JSON(200, gin.H{
+			"myKey1":          value("myKey1"),
+			"myKey2":          value("myKey2"),
+			"logging.enabled": value("logging.enabled"),
+			"logging_enabled": ottoconfig.GetValueAsBool[string](provider, "logging_enabled", false),
+			"s3_toggle1":      ottoconfig.GetValueAsBool[string](provider, "s3_toggle1", false),
+			"s3_toggle2":      ottoconfig.GetValueAsBool[string](provider, "s3_toggle2", false),
+			"some_secret":     value("some_secret"),
+			"some_ssm_value":  value("some_ssm_value"),
+		})
+	})
 
 	router.GET("/demo-config", func(c *gin.Context) {
 		c.JSON(200, cfg)
